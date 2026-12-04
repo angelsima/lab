@@ -1029,7 +1029,7 @@ const S={
   tab:LS.get("tab","songs"),songId:null,filter:"all",q:"",tr:{},font:LS.get("font",1),setId:"_known",
   metro:LS.get("metro",{bpm:90,meter:"4/4",sub:1,accent:true}),
   wheel:LS.get("wheel",{preset:"andaluza",prog:PRESETS[0].prog,key:9,bpm:104,style:"rumba",meter:4,countIn:true,mix:{chords:.8,bass:.8,drums:.7,click:0}}),
-  resTag:"all",lyricId:null,lq:"",ltag:"all",sp:{},melId:null,mq:"",mtag:"all",melView:{},melOct:{},melP:{},melTr:{},deg:LS.get("deg",true),degRef:LS.get("degRef","ton"),nn:LS.get("nn","lat"),stage:null,scroll:{on:false,speed:2,el:null,raf:0,last:0}
+  resTag:"all",lyricId:null,lq:"",ltag:"all",sp:{},melId:null,mq:"",mtag:"all",melView:{},melOct:{},melP:{},melTr:{},deg:LS.get("deg",true),nn:LS.get("nn","lat"),stage:null,scroll:{on:false,speed:2,el:null,raf:0,last:0}
 };
 const persist=()=>{LS.set("tab",S.tab);LS.set("font",S.font);LS.set("metro",S.metro);LS.set("wheel",S.wheel)};
 
@@ -1687,7 +1687,7 @@ function tonicGuess(ev0){
   return sc.indexOf(Math.max(...sc));
 }
 const melTonic=(m,ev0)=>m.tonic!=null&&m.tonic!==""?((+m.tonic%12)+12)%12:tonicGuess(ev0);
-const melDegRef=(m,ev0)=>S.degRef==="do"?null:melTonic(m,ev0);
+const melDegRef=(m,ev0)=>melTonic(m,ev0);
 /* nombre de una clase de nota (sonido real) como se escribe en el instrumento principal */
 const tonicName=(pc,inst,fl)=>prettyAcc(noteName(((pc-(INST[inst]||INST.notas).tr)%12+12)%12,fl,S.nn));
 function tonicOptions(m,ev0,sel){
@@ -1734,7 +1734,7 @@ function melSheet(m){
    <span class="seg-ctl" title="Transportar por semitonos (los grados no cambian)"><button data-act="melTr" data-d="-1" aria-label="Bajar un semitono">−</button><span>Tono ${fmtSt(n)}</span><button data-act="melTr" data-d="1" aria-label="Subir un semitono">+</button></span>
    ${n!==saved?`<button class="btn sm pri" data-act="melMyKey" title="Se guarda con la melodía y la verás así en todos tus dispositivos">${n===0?"Usar el tono original":"★ Guardar como mi tono"}</button>`:""}${saved&&n!==saved?`<button class="btn sm" data-act="melTrSet" data-v="${saved}">↺ Mi tono</button>`:""}${n!==0?`<button class="btn sm" data-act="melTrSet" data-v="0">Original</button>`:""}
    <button class="btn sm ghost${S.deg?" on":""}" data-act="melDeg" title="Mostrar u ocultar el grado de cada nota">1 2 3</button>
-   ${S.deg?`<span class="seg-ctl" title="Desde qué nota se cuentan los grados"><button class="${S.degRef==="do"?"on":""}" data-act="melDegRef" data-v="do" aria-pressed="${S.degRef==="do"}">1 = Do</button><button class="${S.degRef!=="do"?"on":""}" data-act="melDegRef" data-v="ton" aria-pressed="${S.degRef!=="do"}">1 = tónica</button></span>${S.degRef!=="do"?`<label class="row" style="gap:6px;font-weight:700;font-size:.9rem">Tónica <select id="mpTonic" aria-label="Tónica de la melodía">${tonicOptions(m,ev0,m.tonic==null||m.tonic===""?null:((+m.tonic%12)+12)%12)}</select></label>`:""}`:""}
+   ${S.deg?`<label class="row" style="gap:6px;font-weight:700;font-size:.9rem" title="Desde qué nota se cuentan los grados en esta melodía">Tónica <select id="mpTonic" aria-label="Tónica de la melodía">${tonicOptions(m,ev0,m.tonic==null||m.tonic===""?null:((+m.tonic%12)+12)%12)}</select></label>`:""}
    <button class="btn sm ghost" data-act="melNames" title="Cambiar el nombre de las notas">${S.nn==="us"?"C D E":"Do Re Mi"}</button>
   </div>
   <p class="help" style="margin:4px 0 0">${esc(I.hint)}${outN?` <b style="color:var(--danger)">${outN} ${outN===1?"nota queda":"notas quedan"} fuera del registro (en rojo)</b>: prueba otra octava.`:""} ${m.lyrics&&view!=="notas"?"La letra se ve en «Notas / voz». ":""}Toca una nota para oírla.</p>
@@ -1826,7 +1826,7 @@ function mePiano(){
 function mePaint(textToo){
   const box=$("#meStaff");if(!box)return;const I=INST[ME.inst],bl=barLenOf($("#meSig").value);
   const ts=$("#meTonic");if(ts)ts.innerHTML=tonicOptions({inst:ME.inst},ME.ev,ME.tonic);
-  box.innerHTML=melSVG(ME.ev,{inst:ME.inst,k:0,width:box.clientWidth,zoom:melZoom(box),lyr:($("#meLyr")||{}).value||"",style:S.nn,barLen:bl,edit:true,cur:ME.cur,sel:ME.sel,deg:S.deg?melDegrees(ME.inst,ME.ev,S.degRef==="do"?null:(ME.tonic!=null?ME.tonic:tonicGuess(ME.ev))):null})+(ME.ev.length?"":`<p class="muted" style="margin:4px 0 0">Toca el teclado de abajo para ir añadiendo notas. Elige antes la duración (negra, corchea…). Toca una nota del pentagrama para seleccionarla y cambiarla.</p>`);
+  box.innerHTML=melSVG(ME.ev,{inst:ME.inst,k:0,width:box.clientWidth,zoom:melZoom(box),lyr:($("#meLyr")||{}).value||"",style:S.nn,barLen:bl,edit:true,cur:ME.cur,sel:ME.sel,deg:S.deg?melDegrees(ME.inst,ME.ev,ME.tonic!=null?ME.tonic:tonicGuess(ME.ev)):null})+(ME.ev.length?"":`<p class="muted" style="margin:4px 0 0">Toca el teclado de abajo para ir añadiendo notas. Elige antes la duración (negra, corchea…). Toca una nota del pentagrama para seleccionarla y cambiarla.</p>`);
   $$("#melEd [data-act=meDur]").forEach(b=>b.setAttribute("aria-pressed",String(+b.dataset.v===ME.dur)));
   $("#meDotB").setAttribute("aria-pressed",String(ME.dot));$("#meTripB").setAttribute("aria-pressed",String(ME.trip));
   $("#meHint").textContent=I.hint;
@@ -1913,7 +1913,7 @@ function melPrint(list){
   area.innerHTML=list.map(({m,view})=>{
     const {ev,ev0,n}=melEvs(m),I=INST[view]||INST.notas,k=S.melOct[m.id+"|"+view]??autoOct(ev,view),links=(m.links||[]).filter(l=>SAFE_URL(l.url));
     return `<section class="pr-mel"><h2>${esc(m.title||"Sin título")}</h2>
-     <p class="pr-meta">${esc(I.name)}${view!==m.inst?` · (principal: ${esc((INST[m.inst]||INST.notas).short)})`:""} · ${esc(m.bpm||90)} bpm · ${esc(m.timeSig||"4/4")}${S.deg&&S.degRef!=="do"&&ev0.length?" · grados desde "+esc(tonicName(melTonic(m,ev0),m.inst,prefFlats(ev0.map(e=>e.p==null?null:e.p-(INST[m.inst]||INST.notas).tr)))):""}${n?" · transportada "+esc(fmtSt(n))+" semitonos":""}${(m.tags||[]).length?" · "+esc(m.tags.join(", ")):""}</p>
+     <p class="pr-meta">${esc(I.name)}${view!==m.inst?` · (principal: ${esc((INST[m.inst]||INST.notas).short)})`:""} · ${esc(m.bpm||90)} bpm · ${esc(m.timeSig||"4/4")}${S.deg&&ev0.length?" · grados desde "+esc(tonicName(melTonic(m,ev0),m.inst,prefFlats(ev0.map(e=>e.p==null?null:e.p-(INST[m.inst]||INST.notas).tr)))):""}${n?" · transportada "+esc(fmtSt(n))+" semitonos":""}${(m.tags||[]).length?" · "+esc(m.tags.join(", ")):""}</p>
      ${melSVG(ev,{inst:view,k,width:690,style:S.nn,barLen:barLenOf(m.timeSig),lyr:m.lyrics,deg:S.deg?melDegrees(m.inst,ev0,melDegRef(m,ev0)):null})}
      <p class="pr-hint">${esc(I.hint)}</p>
      ${m.notes?`<p class="pr-notes">${esc(m.notes)}</p>`:""}${links.length?`<p class="pr-hint">${links.map(l=>esc((l.label?l.label+": ":"")+l.url)).join(" · ")}</p>`:""}</section>`}).join("");
@@ -2943,7 +2943,6 @@ const ACT={
     try{await Store.put("melodies",m.id,so)}catch(e){return}
     delete S.melTr[m.id];render();toast(n?"Guardado: tu tono es "+fmtSt(n)+" semitonos":"Ahora la melodía se abre en el tono original");
   },
-  melDegRef(b){S.degRef=b.dataset.v;LS.set("degRef",S.degRef);render();if(ME.on)mePaint()},
   melDeg(){S.deg=!S.deg;LS.set("deg",S.deg);render();if(ME.on)mePaint()},
   melNames(){S.nn=S.nn==="us"?"lat":"us";LS.set("nn",S.nn);render();if(ME.on)mePaint()},
   melPlay(b){const id=b.dataset.id;if(Mel.on&&MP.id===id){Mel.stop();return}melPlay(id,0)},
