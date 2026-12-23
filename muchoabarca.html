@@ -139,6 +139,19 @@ select.chip.on{background-repeat:no-repeat;background-position:right 10px center
 .toast.show{opacity:1}
 .banner{background:#fff8e6;color:#8a5a00;font-size:13px;border-radius:10px;padding:8px 12px;margin-top:8px}
 
+/* Conexiones */
+.cx{padding:12px 14px;border-top:1px solid var(--line)}
+.cx:first-child{border-top:0}
+.cx-h{display:flex;align-items:center;gap:10px}
+.cx-h .go{flex:1;min-width:0;text-align:left;font-weight:600}
+.cx-h .x{color:#c7c7cc;font-size:16px;padding:4px}
+.cx-h .mv{color:var(--accent);font-size:14px;flex:none}
+.cx .rol{width:100%;border:0;outline:none;background:none;font-size:15px;padding:4px 0;color:var(--muted)}
+.cx .actions{padding:2px 0 0!important}
+.cx.old .go{color:var(--muted);font-weight:500}
+.cxform{padding:12px 14px;border-top:1px solid var(--line)}
+.cxform .field{background:#fff;height:44px;margin-top:8px}
+.cxform .btn{margin:12px 8px 0 0}
 /* La Escena Local */
 .countrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
 .txtbtn{color:var(--accent);font-size:15px;font-weight:500;flex:none}
@@ -249,7 +262,7 @@ const PAIS_DEFECTO = "España";
 // Valores por defecto para fichas antiguas o incompletas
 function normalizar(f){
   return { pais:PAIS_DEFECTO, provincia:"", ciudad:"", barrio:"", usos:[], origen:"", recomendadoPor:"", paraQuien:[], enlace:"", resumen:"",
-    etiquetas:[], conectados:[], notas:[], contacto:"", escena:[], ...f };
+    etiquetas:[], conectados:[], notas:[], contacto:"", escena:[], vinculos:{}, ...f };
 }
 const SERVICIOS = ["Cocina","Sonido","Electricidad","Baños","Agua","Sombra","Techo / interior","Acceso en coche","Aparcamiento","Admite música","Admite comida propia","Accesible"];
 const RELACION = ["","Conocido","Contacto de trabajo","Amigo","Le debo una","Me debe una","Pendiente de conocer"];
@@ -458,7 +471,8 @@ function nueva(tipo, nombre){
 
 function searchText(f){
   return norm([f.nombre,f.hace,f.resumen,f.pais,val(f,"provincia"),val(f,"ciudad"),val(f,"barrio"),f.subtipo,f.direccion,
-    ...escDe(f).flatMap(d=>[d.n,d.t,d.ig,...(d.d||[])]),f.contacto,f.presentadoPor,f.recomendadoPor,f.condiciones,f.permisos,
+    ...escDe(f).flatMap(d=>[d.n,d.t,d.ig,...(d.d||[])]),
+    ...(f.conectados||[]).flatMap(id=>[(byId(id)||{}).nombre, vinc(f,id).rol]),f.contacto,f.presentadoPor,f.recomendadoPor,f.condiciones,f.permisos,
     ...(f.etiquetas||[]),...(f.servicios||[]),...(f.paraQuien||[]),...(f.notas||[]).map(n=>n.texto)].join(" "));
 }
 
@@ -537,9 +551,15 @@ function renderChips(){
   $("#chips").querySelector('[data-k="pendientes"]').onclick=()=>{ view.pendientes=!view.pendientes; renderChips(); renderList(); };
 }
 
+// Vínculo con otro contacto: qué hace allí (rol) y, si ya no está, desde cuándo (hasta). Se guarda igual en las dos fichas
+const vinc = (f,id) => (f.vinculos||{})[id] || {};
+function dondeEsta(f){
+  return (f.conectados||[]).filter(id=>!vinc(f,id).hasta).map(id=>[byId(id),vinc(f,id).rol]).filter(([x])=>x && x.tipo==="lugar")
+    .map(([x,rol])=>rol?`${rol} en ${x.nombre}`:x.nombre).join(", ");
+}
 function subLine(f){
   const lugar = [val(f,"ciudad"), val(f,"barrio")].filter(Boolean).join(", ");
-  const bits = f.tipo==="persona" ? [val(f,"hace"), lugar] : [f.subtipo || (f.clase==="abierto"?"Aire libre":""), lugar, val(f,"resumen")];
+  const bits = f.tipo==="persona" ? [val(f,"hace") || dondeEsta(f), lugar] : [f.subtipo || (f.clase==="abierto"?"Aire libre":""), lugar, val(f,"resumen")];
   const s = bits.filter(Boolean).join(" · ");
   if(s) return s;
   const last = (f.notas||[]).slice(-1)[0];
@@ -760,6 +780,9 @@ function renderSheet(f){
     </div>${contactLinks(c.contacto)}`;
   }
 
+  // Conectado con
+  h += `<div class="group-title">Conectado con</div><div class="card" id="cxBox">${cxHTML(c)}</div>`;
+
   // Ubicación
   const provOpts = c.pais===PAIS_DEFECTO ? PROVINCIAS_ES : uniq(fichas.filter(x=>x.pais===c.pais).map(x=>val(x,"provincia")));
   const ciudadOpts = uniq(fichas.filter(x=>x.pais===c.pais && (!c.provincia || val(x,"provincia")===c.provincia)).map(x=>val(x,"ciudad")));
@@ -811,14 +834,6 @@ function renderSheet(f){
     <input class="addtag" id="addTag" placeholder="+ añadir (Intro)" list="tagList">
     <datalist id="tagList">${uniq(fichas.flatMap(x=>x.etiquetas||[])).filter(t=>!(c.etiquetas||[]).includes(t)).map(t=>`<option value="${esc(t)}">`).join("")}</datalist>
   </div></div>`;
-
-  // Conectado con
-  const conns = (c.conectados||[]).map(byId).filter(Boolean);
-  h += `<div class="group-title">Conectado con</div><div class="card">
-    ${conns.length?`<div class="tags">${conns.map(x=>`<span class="tag"><button data-goto="${x.id}">${icon(x)} ${esc(x.nombre)}</button><button class="x" data-delconn="${x.id}">✕</button></span>`).join("")}</div>`:""}
-    <div class="row"><input id="connQ" placeholder="Buscar persona o lugar para conectar…" style="text-align:left"></div>
-    <div class="conn-results" id="connRes"></div>
-  </div>`;
 
   // Notas
   const notas = [...(c.notas||[])].map((n,i)=>({...n,i})).reverse();
@@ -983,16 +998,7 @@ function bindSheet(){
   addTag.addEventListener("change",()=>{ if(addTag.value && fichas.some(x=>(x.etiquetas||[]).includes(addTag.value))) addTag.dispatchEvent(new KeyboardEvent("keydown",{key:"Enter"})); });
   body.querySelectorAll("[data-deltag]").forEach(b=>b.onclick=()=>{ current.etiquetas=current.etiquetas.filter(t=>t!==b.dataset.deltag); scheduleSave(); flushSave(); renderSheet(current); });
 
-  // conexiones
-  const connQ=$("#connQ");
-  connQ.addEventListener("input",()=>{
-    const q=norm(connQ.value);
-    const res = q ? fichas.filter(x=>x.id!==current.id && !(current.conectados||[]).includes(x.id) && norm(x.nombre).includes(q)).slice(0,6) : [];
-    $("#connRes").innerHTML = res.map(x=>`<button data-conn="${x.id}">${icon(x)} ${esc(x.nombre)} <span class="small">${esc(subLine(x))}</span></button>`).join("");
-    $("#connRes").querySelectorAll("[data-conn]").forEach(b=>b.onclick=()=>connect(b.dataset.conn,true));
-  });
-  body.querySelectorAll("[data-delconn]").forEach(b=>b.onclick=()=>connect(b.dataset.delconn,false));
-  body.querySelectorAll("[data-goto]").forEach(b=>b.onclick=()=>{ flushSave(); openId=b.dataset.goto; current=structuredClone(byId(b.dataset.goto)); renderSheet(current); $("#sheet").scrollTop=0; });
+  bindCx();
 
   // notas
   const nt=$("#noteTxt");
@@ -1025,7 +1031,7 @@ function bindSheet(){
     const id=current.id;
     // quitar de las conexiones de otros
     for(const other of fichas.filter(x=>(x.conectados||[]).includes(id))){
-      const o=structuredClone(other); o.conectados=o.conectados.filter(z=>z!==id); await store.save(o);
+      const o=structuredClone(other); o.conectados=o.conectados.filter(z=>z!==id); if(o.vinculos) delete o.vinculos[id]; await store.save(o);
     }
     saveTimer=null; await store.remove(id);
     toast("Ficha borrada");
@@ -1041,14 +1047,81 @@ function confirmLite(el,msg){
   return false;
 }
 
-async function connect(otherId,add){
-  const other = byId(otherId); if(!other) return;
-  current.conectados=current.conectados||[];
-  const o=structuredClone(other); o.conectados=o.conectados||[];
-  if(add){ if(!current.conectados.includes(otherId)) current.conectados.push(otherId); if(!o.conectados.includes(current.id)) o.conectados.push(current.id); }
-  else { current.conectados=current.conectados.filter(z=>z!==otherId); o.conectados=o.conectados.filter(z=>z!==current.id); }
-  scheduleSave(); await flushSave(); await store.save(o);
-  renderSheet(current);
+/* ---------- Conexiones entre contactos ---------- */
+const mesAno = t => new Date(t).toLocaleDateString("es-ES",{month:"short",year:"numeric"});
+function cxHTML(c){
+  const L=(c.conectados||[]).map(id=>[byId(id),vinc(c,id)]).filter(([x])=>x);
+  const fila=([x,v])=>{
+    const mueve = x.tipo==="persona" || c.tipo==="persona", aqui = c.tipo==="lugar" || x.tipo==="persona";
+    return `<div class="cx${v.hasta?" old":""}"><div class="cx-h"><button class="go" data-goto="${x.id}">${icon(x)} ${esc(x.nombre)}</button>
+      ${mueve?`<button class="mv" data-mv="${x.id}">${v.hasta?"Ha vuelto":aqui?"Ya no está aquí":"Ya no está allí"}</button>`:""}<button class="x" data-delconn="${x.id}" aria-label="Quitar la conexión con ${esc(x.nombre)}">✕</button></div>
+      ${v.hasta?`<div class="small">Antes${v.rol?" · "+esc(v.rol):""} · hasta ${esc(mesAno(v.hasta))}</div>`:mueve?`<input class="rol" data-rol="${x.id}" value="${esc(v.rol)}" placeholder="${aqui?"Qué hace aquí":"Qué hace allí"}" aria-label="${aqui?"Qué hace aquí":"Qué hace allí"}">`:""}
+      ${x.tipo==="persona"?contactLinks(x.contacto):""}</div>`; };
+  return L.filter(([,v])=>!v.hasta).map(fila).join("") + L.filter(([,v])=>v.hasta).sort((a,b)=>b[1].hasta-a[1].hasta).map(fila).join("")
+    + (c.tipo==="lugar"||(c.escena||[]).length ? `<button class="escadd" id="cxNew">＋ Persona de contacto</button><div id="cxForm"></div>` : "")
+    + `<div class="row"><input id="connQ" placeholder="Buscar persona o lugar para conectar…" style="text-align:left"></div><div class="conn-results" id="connRes"></div>`;
+}
+function bindCx(){
+  const box=$("#cxBox"), all=(q,f)=>box.querySelectorAll(q).forEach(f), connQ=$("#connQ");
+  connQ.addEventListener("input",()=>{
+    const q=norm(connQ.value);
+    const res = q ? fichas.filter(x=>x.id!==current.id && !(current.conectados||[]).includes(x.id) && norm(x.nombre).includes(q)).slice(0,6) : [];
+    $("#connRes").innerHTML = res.map(x=>`<button data-conn="${x.id}">${icon(x)} ${esc(x.nombre)} <span class="small">${esc(subLine(x))}</span></button>`).join("");
+    $("#connRes").querySelectorAll("[data-conn]").forEach(b=>b.onclick=()=>connect(b.dataset.conn,true));
+  });
+  all("[data-delconn]",b=>b.onclick=()=>{ if(confirmLite(b,"¿Quitar?")) connect(b.dataset.delconn,false); });
+  all("[data-goto]",b=>b.onclick=()=>{ flushSave(); editing=false; openId=b.dataset.goto; current=structuredClone(byId(b.dataset.goto)); renderSheet(current); $("#sheet").scrollTop=0; });
+  all("[data-mv]",b=>b.onclick=()=>{ const id=b.dataset.mv, sale=!vinc(current,id).hasta;
+    connect(id,true,{hasta:sale?Date.now():0}); toast(sale?"Queda guardado como «antes»":"Vuelve a estar conectado"); });
+  all("[data-rol]",i=>{ i.onfocus=()=>editing=true; i.onblur=()=>editing=false;
+    i.onchange=()=>connect(i.dataset.rol,true,{rol:i.value.trim()},true); });
+  const nw=$("#cxNew"); if(nw) nw.onclick=()=>cxForm();
+}
+// Cambia el vínculo en las dos fichas a la vez. Sin repintar cuando se está escribiendo.
+function connect(otherId,add,datos={},quieto=false){
+  const other=byId(otherId); if(!other||!current) return;
+  const o=structuredClone(other);
+  [[current,otherId],[o,current.id]].forEach(([f,id])=>{
+    f.conectados=f.conectados||[]; f.vinculos=f.vinculos||{};
+    if(add){ if(!f.conectados.includes(id)) f.conectados.push(id); f.vinculos[id]={rol:"",hasta:0,...f.vinculos[id],...datos}; }
+    else { f.conectados=f.conectados.filter(z=>z!==id); delete f.vinculos[id]; }
+  });
+  scheduleSave(); flushSave(); guardar(o);
+  if(!quieto){ editing=false; renderSheet(current); }
+}
+// Alta rápida: con el nombre, el teléfono o qué hace basta
+const digitos = t => (String(t||"").match(/\+?\d[\d\s.-]{7,}\d/g)||[]).map(x=>x.replace(/\D/g,"").slice(-9));
+function cxForm(){
+  const f=$("#cxForm"); if(f.innerHTML){ f.innerHTML=""; return; }
+  f.innerHTML=`<div class="cxform"><input class="field" id="pcN" placeholder="Nombre (si no lo sabes, vacío)" aria-label="Nombre" autocomplete="off">
+    <input class="field" id="pcT" type="tel" placeholder="Teléfono personal" aria-label="Teléfono personal" autocomplete="off">
+    <input class="field" id="pcR" placeholder="Qué hace aquí: lleva la programación…" aria-label="Qué hace aquí" autocomplete="off">
+    <div id="pcAsk"></div><button class="btn" id="pcOk">Guardar</button><button class="btn ghost" id="pcNo">Cancelar</button></div>`;
+  f.querySelectorAll("input").forEach(i=>{ i.onfocus=()=>editing=true; i.onblur=()=>editing=false;
+    i.onkeydown=e=>{ if(e.key==="Enter"){ e.preventDefault(); $("#pcOk").click(); } }; });
+  $("#pcNo").onclick=()=>{ editing=false; f.innerHTML=""; };
+  $("#pcOk").onclick=()=>{
+    const n=$("#pcN").value.trim(), t=$("#pcT").value.trim(), rol=$("#pcR").value.trim();
+    if(!n&&!t&&!rol){ toast("Pon al menos el nombre, el teléfono o qué hace"); return; }
+    const td=digitos(t)[0];
+    const par=fichas.filter(x=>x.tipo==="persona" && x.id!==current.id && ((n&&norm(x.nombre)===norm(n)) || (td&&digitos(x.contacto).includes(td)))).slice(0,3);
+    if(!par.length) return cxCrear(n,t,rol);
+    $("#pcAsk").innerHTML=`<div class="small" style="margin-top:12px">Puede que ya tengas a esta persona:</div>${par.map(x=>`<button class="btn" data-si="${x.id}">Es ${esc(x.nombre)}${subLine(x)!=="Persona"?` (${esc(subLine(x).slice(0,40))})`:""}</button>`).join("")}<button class="btn ghost" id="pcOtra">Es otra persona</button>`;
+    $("#pcOk").classList.add("hidden");
+    $("#pcOtra").onclick=()=>cxCrear(n,t,rol);
+    $("#pcAsk").querySelectorAll("[data-si]").forEach(b=>b.onclick=()=>{
+      const x=structuredClone(byId(b.dataset.si));
+      if(t && !(td&&digitos(x.contacto).includes(td))){ x.contacto=[x.contacto,t].filter(Boolean).join(" · "); x.actualizado=Date.now(); guardar(x); }
+      connect(x.id,true,{hasta:0,...(rol?{rol}:{})}); toast("Conectada");
+    });
+  };
+  $("#pcN").focus();
+}
+function cxCrear(n,t,rol){
+  const now=Date.now();
+  const p=normalizar({ id:uid(), tipo:"persona", nombre:n||`Contacto de ${current.nombre}`, contacto:t, pendiente:!n||!t, creado:now, actualizado:now,
+    pais:current.pais, provincia:val(current,"provincia"), ciudad:val(current,"ciudad"), hace:"", presentadoPor:"", relacion:"" });
+  guardar(p); connect(p.id,true,{rol}); toast("Persona apuntada");
 }
 
 /* ---------- Menú ---------- */
