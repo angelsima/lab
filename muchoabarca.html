@@ -138,6 +138,30 @@ select.chip.on{background-repeat:no-repeat;background-position:right 10px center
 .toast{position:fixed;left:50%;bottom:calc(24px + env(safe-area-inset-bottom));transform:translateX(-50%);background:rgba(28,28,30,.92);color:#fff;padding:10px 16px;border-radius:20px;font-size:14px;z-index:40;opacity:0;transition:opacity .2s;pointer-events:none}
 .toast.show{opacity:1}
 .banner{background:#fff8e6;color:#8a5a00;font-size:13px;border-radius:10px;padding:8px 12px;margin-top:8px}
+
+/* La Escena Local */
+.countrow{display:flex;align-items:baseline;justify-content:space-between;gap:12px}
+.txtbtn{color:var(--accent);font-size:15px;font-weight:500;flex:none}
+.avatar{overflow:hidden;position:relative}
+.avatar img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover}
+.esc{padding:14px;border-top:1px solid var(--line)}
+.esc:first-child{border-top:0}
+.esc-h{display:flex;gap:12px;align-items:center}
+.esc-h .avatar{background:#fff}
+.esc-h b{display:block;line-height:1.25}
+.esc p{margin:10px 0 0;font-size:15px}
+.esc-l{display:flex;flex-wrap:wrap;gap:6px 16px;margin-top:10px;font-size:15px}
+.esc-l button{color:var(--danger)}
+.escadd{border-top:1px solid var(--line);padding:13px 14px;width:100%;text-align:left;color:var(--accent)}
+.escadd:first-child{border-top:0}
+.sheet.over{z-index:25}
+.pk{display:flex;align-items:center;gap:12px;padding:11px 2px;border-bottom:1px solid var(--line);width:100%;text-align:left}
+.pk .main{flex:1;min-width:0}
+.pk .name{font-weight:600}
+.pk .sub{color:var(--muted);font-size:14px}
+.pk .ya{color:var(--ok);font-size:13px;flex:none}
+.pkask{background:var(--soft);border-radius:var(--r);padding:14px;margin:8px 0}
+.pkask .btn{margin:10px 8px 0 0}
 </style>
 </head>
 <body>
@@ -160,7 +184,7 @@ select.chip.on{background-repeat:no-repeat;background-position:right 10px center
         <h1>Mucho Abarca</h1>
         <button class="iconbtn" id="menuBtn" aria-label="Menú">⋯</button>
       </div>
-      <div class="count" id="count"></div>
+      <div class="countrow"><div class="count" id="count"></div><button class="txtbtn" id="escBtn">Traer de La Escena</button></div>
       <div class="search">
         <svg width="16" height="16" viewBox="0 0 16 16"><circle cx="7" cy="7" r="5.5" fill="none" stroke="currentColor" stroke-width="1.6"/><path d="M11 11l3.5 3.5" stroke="currentColor" stroke-width="1.6" stroke-linecap="round"/></svg>
         <input id="q" placeholder="Buscar o apuntar…" autocomplete="off" enterkeyhint="done">
@@ -191,6 +215,15 @@ select.chip.on{background-repeat:no-repeat;background-position:right 10px center
   <div class="wrap" id="sheetBody"></div>
 </section>
 
+<!-- Buscador de fichas de La Escena -->
+<section class="sheet over" id="picker" aria-hidden="true">
+  <header><button class="back" id="pkBack">‹ Volver</button><span class="small" id="pkTitle"></span></header>
+  <div class="wrap">
+    <div class="search" id="pkSearch"><input id="pkQ" placeholder="Nombre, @instagram, ciudad o disciplina" autocomplete="off" aria-label="Buscar en La Escena"></div>
+    <div id="pkBody"></div>
+  </div>
+</section>
+
 <div class="toast" id="toast"></div>
 
 <script type="module">
@@ -216,7 +249,7 @@ const PAIS_DEFECTO = "España";
 // Valores por defecto para fichas antiguas o incompletas
 function normalizar(f){
   return { pais:PAIS_DEFECTO, provincia:"", ciudad:"", barrio:"", usos:[], origen:"", recomendadoPor:"", paraQuien:[], enlace:"", resumen:"",
-    etiquetas:[], conectados:[], notas:[], contacto:"", ...f };
+    etiquetas:[], conectados:[], notas:[], contacto:"", escena:[], ...f };
 }
 const SERVICIOS = ["Cocina","Sonido","Electricidad","Baños","Agua","Sombra","Techo / interior","Acceso en coche","Aparcamiento","Admite música","Admite comida propia","Accesible"];
 const RELACION = ["","Conocido","Contacto de trabajo","Amigo","Le debo una","Me debe una","Pendiente de conocer"];
@@ -230,6 +263,91 @@ const fmtDate = t => new Date(t).toLocaleDateString("es-ES",{day:"numeric",month
 function toast(msg){ const t=$("#toast"); t.textContent=msg; t.classList.add("show"); clearTimeout(toast._t); toast._t=setTimeout(()=>t.classList.remove("show"),1800); }
 const isConfigured = !!(firebaseConfig.apiKey && firebaseConfig.projectId);
 
+/* ---------- La Escena Local (solo lectura) ----------
+   Un contacto puede enlazarse a una o varias fichas de La Escena: f.escena = [{id, copia}].
+   Lo público se lee de allí cada vez que abres la agenda. «copia» es lo último leído, por si
+   no hay conexión o la ficha se despublica. Lo que escribes aquí nunca se envía a La Escena. */
+const ESC_CFG = { url:"https://edywflfxiwcujhkjgowu.supabase.co", key:"sb_publishable_lV05cEROK_oS3JIPv0xDIw_3hku5Xar", web:"https://laescenalocal.es/" };
+const ESC_SEL = "id,nombre,formato,municipio,barrio,descripcion,instagram,facebook,web,direccion,horario,imagen,ciudades(nombre,provincia,municipios),ficha_disciplina(orden,disciplinas(nombre))";
+const ESC_FMT = { persona:"Proyecto personal", colectivo:"Grupo o colectivo", escuela:"Escuela", espacio:"Espacio" };
+const ESC = new Map();         // id → datos públicos leídos en esta sesión
+const escPedidas = new Set();  // ya consultadas
+const escFuera = new Set();    // enlazadas que ya no están publicadas
+let escTodas = null;           // promesa con todas las fichas (para el buscador)
+
+function escMap(x){
+  const c=x.ciudades||{}, t=v=>v||"";
+  return { n:t(x.nombre), fmt:t(x.formato), ciudad:x.municipio||(c.municipios||[])[0]||t(c.nombre),
+    provincia:c.provincia==="Illes Balears"?"Baleares":t(c.provincia), barrio:t(x.barrio), direccion:t(x.direccion), t:t(x.descripcion),
+    ig:t(x.instagram), fb:t(x.facebook), web:t(x.web), hor:t(x.horario), img:t(x.imagen),
+    d:(x.ficha_disciplina||[]).slice().sort((a,b)=>(a.orden||0)-(b.orden||0)).map(y=>y.disciplinas&&y.disciplinas.nombre).filter(Boolean) };
+}
+async function escLeer(filtro){
+  const ctrl=new AbortController(), to=setTimeout(()=>ctrl.abort(),12000);
+  try{
+    const res=await fetch(`${ESC_CFG.url}/rest/v1/fichas?select=${ESC_SEL}&aprobada=eq.true&${filtro}`,
+      {headers:{apikey:ESC_CFG.key},signal:ctrl.signal,referrerPolicy:"no-referrer"});
+    if(!res.ok) throw new Error("HTTP "+res.status);
+    const rows=await res.json();
+    rows.forEach(x=>{ ESC.set(x.id,escMap(x)); escFuera.delete(x.id); });
+    return rows.map(x=>x.id);
+  } finally { clearTimeout(to); }
+}
+function escCargarTodas(){
+  if(!escTodas) escTodas=(async()=>{
+    const ids=[];
+    for(let i=0;;i+=1000){ const r=await escLeer(`order=nombre,id&limit=1000&offset=${i}`); ids.push(...r); if(r.length<1000) break; }
+    return ids;
+  })().catch(e=>{ escTodas=null; throw e; });
+  return escTodas;
+}
+const escDatos = e => ESC.get(e.id) || e.copia || {};
+const escDe = f => (f.escena||[]).map(escDatos);
+const escEnlazado = id => fichas.find(f=>(f.escena||[]).some(e=>e.id===id));
+const LOC = ["provincia","ciudad","barrio","direccion"];
+// Dato heredado de La Escena. La ubicación solo se hereda si no has puesto aquí otro sitio distinto.
+function pub(f,k){
+  for(const d of escDe(f)){
+    if(LOC.includes(k)){
+      if((f.pais||PAIS_DEFECTO)!==PAIS_DEFECTO) continue;
+      if((f.ciudad && norm(f.ciudad)!==norm(d.ciudad)) || (f.provincia && norm(f.provincia)!==norm(d.provincia))) continue;
+    }
+    const v = (k==="hace"||k==="resumen") ? (d.t || (d.d||[]).join(", ")) : d[k];
+    if(v) return v;
+  }
+  return "";
+}
+// Manda lo que hayas escrito aquí; si está vacío, lo de La Escena
+const val = (f,k) => f[k] || pub(f,k);
+const esUrl = u => /^https?:\/\//i.test(u||"");
+const escImg = d => !d.img ? "" : esUrl(d.img) ? d.img : `${ESC_CFG.url}/storage/v1/object/public/logos/${encodeURI(d.img)}`;
+const escImgTag = d => d && d.img ? `<img src="${esc(escImg(d))}" alt="" loading="lazy" referrerpolicy="no-referrer" onerror="this.remove()">` : "";
+const conCopias = f => { (f.escena||[]).forEach(e=>{ if(ESC.has(e.id)) e.copia=ESC.get(e.id); }); return f; };
+
+// Relee las fichas enlazadas y pone al día la copia guardada si algo ha cambiado
+async function escRefrescar(){
+  const ids=[...new Set(fichas.flatMap(f=>(f.escena||[]).map(e=>e.id)))].filter(id=>!escPedidas.has(id));
+  if(!ids.length) return;
+  ids.forEach(id=>escPedidas.add(id));
+  try{
+    for(let i=0;i<ids.length;i+=80){
+      const g=ids.slice(i,i+80), hay=new Set(await escLeer(`id=in.(${g.join(",")})`));
+      g.forEach(id=>{ if(!hay.has(id)) escFuera.add(id); });
+    }
+  }catch(e){ ids.forEach(id=>{ if(!ESC.has(id)) escPedidas.delete(id); }); return; }  // sin conexión: se usa la copia
+  renderAll(); renderEscBox();
+  const distinta = e => ESC.has(e.id) && JSON.stringify(orden(ESC.get(e.id)))!==JSON.stringify(orden(e.copia||{}));
+  for(const f of fichas.filter(f=>f.id!==openId && (f.escena||[]).some(distinta))){
+    try{ await store.retocar(f.id, x=>{
+      // si el contacto se llamaba igual que la ficha, sigue llamándose igual
+      const e=(x.escena||[]).find(e=>ESC.has(e.id) && e.copia && e.copia.n===x.nombre);
+      if(e) x.nombre=ESC.get(e.id).n;
+      return conCopias(x);
+    }); }catch(e){ console.warn("Copia de La Escena:",e); }
+  }
+}
+const orden = o => Object.keys(o).sort().map(k=>[k,o[k]]);
+
 /* ---------- Almacenamiento (Firebase o local) ---------- */
 let fichas = [];          // estado en memoria
 let store = null;
@@ -242,6 +360,7 @@ function localStore(){
   return {
     subscribe(f){ cb=f; f(read()); },
     async save(fi){ const a=read(); const i=a.findIndex(x=>x.id===fi.id); if(i>=0)a[i]=fi; else a.push(fi); write(a); },
+    async retocar(id,fn){ const a=read(), i=a.findIndex(x=>x.id===id); if(i>=0){ a[i]=fn(a[i]); write(a); } },
     async remove(id){ write(read().filter(x=>x.id!==id)); }
   };
 }
@@ -285,6 +404,8 @@ async function boot(){
     store = {
       subscribe(f){ fb.fs.onSnapshot(col, snap=>f(snap.docs.map(d=>d.data())), err=>toast("Error al leer: "+err.code)); },
       save(fi){ return fb.fs.setDoc(fb.fs.doc(col,fi.id), fi); },
+      // cambia sobre la versión del servidor, para no pisar lo editado en otro dispositivo
+      retocar(id,fn){ const d=fb.fs.doc(col,id); return fb.fs.runTransaction(fb.db, async t=>{ const s=await t.get(d); if(s.exists()) t.set(d,fn(s.data())); }); },
       remove(id){ return fb.fs.deleteDoc(fb.fs.doc(col,id)); },
       logout(){ return fb.au.signOut(fb.auth); }
     };
@@ -310,6 +431,7 @@ function showApp(){
   store.subscribe(arr=>{
     fichas = arr.map(normalizar);
     renderAll();
+    escRefrescar();
     // Solo se repinta la ficha abierta si el cambio viene de fuera (otro dispositivo),
     // para no quitarte el foco mientras escribes.
     if(openId && current){
@@ -335,7 +457,8 @@ function nueva(tipo, nombre){
 }
 
 function searchText(f){
-  return norm([f.nombre,f.hace,f.resumen,f.pais,f.provincia,f.ciudad,f.barrio,f.subtipo,f.direccion,f.contacto,f.presentadoPor,f.recomendadoPor,f.condiciones,f.permisos,
+  return norm([f.nombre,f.hace,f.resumen,f.pais,val(f,"provincia"),val(f,"ciudad"),val(f,"barrio"),f.subtipo,f.direccion,
+    ...escDe(f).flatMap(d=>[d.n,d.t,d.ig,...(d.d||[])]),f.contacto,f.presentadoPor,f.recomendadoPor,f.condiciones,f.permisos,
     ...(f.etiquetas||[]),...(f.servicios||[]),...(f.paraQuien||[]),...(f.notas||[]).map(n=>n.texto)].join(" "));
 }
 
@@ -346,8 +469,8 @@ function filtered(){
     if(view.pendientes && !f.pendiente) return false;
     if(view.uso && !(f.usos||[]).includes(view.uso)) return false;
     if(view.pais && f.pais!==view.pais) return false;
-    if(view.provincia && f.provincia!==view.provincia) return false;
-    if(view.ciudad && f.ciudad!==view.ciudad) return false;
+    if(view.provincia && val(f,"provincia")!==view.provincia) return false;
+    if(view.ciudad && val(f,"ciudad")!==view.ciudad) return false;
     if(view.paraQuien && !(f.paraQuien||[]).includes(view.paraQuien)) return false;
     if(view.etiqueta && !(f.etiquetas||[]).includes(view.etiqueta)) return false;
     if(view.seg==="lugar"){
@@ -392,9 +515,9 @@ function renderChips(){
   const paises = uniq(pool.map(f=>f.pais));
   if(paises.length>1 || view.pais) h += selChip("pais","País",paises);
   const enPais = pool.filter(f=>!view.pais || f.pais===view.pais);
-  h += selChip("provincia","Provincia",uniq(enPais.map(f=>f.provincia)));
-  const enProv = enPais.filter(f=>!view.provincia || f.provincia===view.provincia);
-  h += selChip("ciudad","Ciudad o pueblo",uniq(enProv.map(f=>f.ciudad)));
+  h += selChip("provincia","Provincia",uniq(enPais.map(f=>val(f,"provincia"))));
+  const enProv = enPais.filter(f=>!view.provincia || val(f,"provincia")===view.provincia);
+  h += selChip("ciudad","Ciudad o pueblo",uniq(enProv.map(f=>val(f,"ciudad"))));
   h += selChip("paraQuien","Para quién",PARA_QUIEN.filter(x=>pool.some(f=>(f.paraQuien||[]).includes(x))));
   if(view.seg==="lugar"){
     h += selChip("clase","Cerrado / abierto",["cerrado","abierto"]);
@@ -415,8 +538,8 @@ function renderChips(){
 }
 
 function subLine(f){
-  const lugar = [f.ciudad, f.barrio].filter(Boolean).join(", ");
-  const bits = f.tipo==="persona" ? [f.hace, lugar] : [f.subtipo || (f.clase==="abierto"?"Aire libre":""), lugar, f.resumen];
+  const lugar = [val(f,"ciudad"), val(f,"barrio")].filter(Boolean).join(", ");
+  const bits = f.tipo==="persona" ? [val(f,"hace"), lugar] : [f.subtipo || (f.clase==="abierto"?"Aire libre":""), lugar, val(f,"resumen")];
   const s = bits.filter(Boolean).join(" · ");
   if(s) return s;
   const last = (f.notas||[]).slice(-1)[0];
@@ -434,7 +557,7 @@ function renderList(){
     <button class="btn ghost" id="copyBtn">Copiar para WhatsApp</button></div>`;
   $("#list").innerHTML = shareBar + arr.map(f=>`
     <button class="item" data-id="${f.id}">
-      <div class="avatar">${icon(f)}</div>
+      <div class="avatar">${icon(f)}${escImgTag(escDe(f).find(d=>d.img))}</div>
       <div class="main"><div class="name">${esc(f.nombre)}</div><div class="sub">${esc(subLine(f))}</div></div>
       ${f.pendiente?'<span class="dot" title="Por completar"></span>':""}
       <span class="chev">›</span>
@@ -449,7 +572,9 @@ function mapsLink(f){
   if(f.enlace) return f.enlace;
   if(f.lat!=null) return `https://maps.google.com/?q=${f.lat},${f.lng}`;
   if(f.tipo==="lugar"){
-    const q=[f.nombre, f.direccion, f.barrio, f.ciudad, f.provincia!==f.ciudad?f.provincia:"", f.pais].filter(Boolean).join(", ");
+    const dir=val(f,"direccion"), ciu=val(f,"ciudad"), prov=val(f,"provincia");
+    if(esUrl(dir)) return dir;
+    const q=[f.nombre, dir, val(f,"barrio"), ciu, prov!==ciu?prov:"", f.pais].filter(Boolean).join(", ");
     return `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(q)}`;
   }
   return "";
@@ -469,10 +594,10 @@ function textoWhatsApp(arr){
   for(const [g,items] of grupos){
     lineas.push("", `*${g}*`);
     items.forEach(f=>{
-      const donde = (!view.ciudad && f.ciudad) ? f.ciudad : "";
-      const extra = [f.tipo==="persona" ? f.hace : f.resumen, f.barrio, donde].filter(Boolean).join(" · ");
+      const donde = !view.ciudad ? val(f,"ciudad") : "";
+      const extra = [val(f, f.tipo==="persona" ? "hace" : "resumen"), val(f,"barrio"), donde].filter(Boolean).join(" · ");
       lineas.push(`• *${f.nombre}*${extra?` — ${extra}`:""}`);
-      if(f.tipo==="persona"){ const ig=(f.contacto||"").match(/@([A-Za-z0-9._]{2,30})/); if(ig) lineas.push(`  instagram.com/${ig[1]}`); }
+      if(f.tipo==="persona"){ const m=(f.contacto||"").match(/@([A-Za-z0-9._]{2,30})/), ig=m?m[1]:pub(f,"ig"); if(ig) lineas.push(`  instagram.com/${ig}`); }
       const link = mapsLink(f); if(link) lineas.push(`  ${link}`);
     });
   }
@@ -505,6 +630,7 @@ function renderSuggest(){
     first.forEach(t=>{
       h += `<button data-act="new" data-t="${t}"><span class="plus">＋</span><span style="flex:1">Crear ${t==="persona"?"persona":"lugar"} <b>«${esc(nombre)}»</b>${nota?`<br><small>con la nota «${esc(nota)}»</small>`:""}</span></button>`;
     });
+    h += `<button data-act="esc"><span class="plus">↓</span><span style="flex:1">Buscar <b>«${esc(nombre)}»</b> en La Escena</span></button>`;
   }
   box.innerHTML=h; box.classList.remove("hidden");
   box.querySelectorAll("button").forEach(b=>b.onclick=()=>quick(b.dataset.act,b.dataset.t,b.dataset.id));
@@ -512,6 +638,7 @@ function renderSuggest(){
 
 async function quick(act,tipo,id){
   const {nombre,nota} = parseQuick(view.q);
+  if(act==="esc"){ openPicker("nuevo",nombre); return; }
   let f;
   if(act==="note"){ f = structuredClone(byId(id)); }
   else { f = nueva(tipo,nombre); }
@@ -540,13 +667,13 @@ $("#seg").querySelectorAll("button").forEach(b=>b.onclick=()=>{
 /* ---------- Ficha ---------- */
 let openId=null, current=null, editing=false, saveTimer=null;
 
-function openSheet(id, fresh){
+function openSheet(id, fresh, replace){
   openId=id; current = structuredClone(fresh || byId(id));
   if(!current) return;
   renderSheet(current);
   $("#sheet").classList.add("open"); $("#sheet").setAttribute("aria-hidden","false");
   $("#sheet").scrollTop=0;
-  history.pushState({sheet:id},"");
+  history[replace?"replaceState":"pushState"]({sheet:id},"");
 }
 function closeSheet(){
   flushSave();
@@ -554,7 +681,7 @@ function closeSheet(){
   openId=null; current=null;
 }
 $("#backBtn").onclick=()=>{ if(history.state && history.state.sheet) history.back(); else closeSheet(); };
-window.addEventListener("popstate",()=>{ if(openId) closeSheet(); });
+window.addEventListener("popstate",()=>{ if(pkMode) closePicker(); else if(openId) closeSheet(); });
 
 function scheduleSave(){
   current.actualizado=Date.now();
@@ -564,15 +691,17 @@ function scheduleSave(){
 async function flushSave(){
   if(!saveTimer || !current) return;
   clearTimeout(saveTimer); saveTimer=null;
-  const toSave = structuredClone(current);
+  const toSave = conCopias(structuredClone(current));
   try{ await store.save(toSave); $("#savedLbl").textContent="Guardado"; }
   catch(e){ $("#savedLbl").textContent="Error al guardar"; }
 }
 
 function rowInput(key,label,ph="",type="text",list=""){
+  if([...LOC,"hace"].includes(key)){ const p=pub(current,key); if(p) ph=esUrl(p)?"Enlace de mapa de La Escena":p; }
   return `<div class="row"><label for="f_${key}">${label}</label><input id="f_${key}" data-f="${key}" type="${type}" placeholder="${esc(ph)}" value="${esc(current[key])}" ${type==="number"?'inputmode="numeric"':""} ${list?`list="${list}" autocomplete="off"`:""}></div>`;
 }
 function rowArea(key,label,ph=""){
+  if(key==="resumen") ph=pub(current,key)||ph;
   return `<div class="row col"><label for="f_${key}">${label}</label><textarea id="f_${key}" data-f="${key}" rows="2" placeholder="${esc(ph)}">${esc(current[key])}</textarea></div>`;
 }
 function rowSelect(key,label,opts){
@@ -610,6 +739,9 @@ function renderSheet(f){
       <label class="switch" style="width:51px"><input type="checkbox" id="f_pend" ${c.pendiente?"checked":""}><span style="background:${c.pendiente?"var(--warn)":""}"></span></label></div>
     </div>`;
 
+  h += `<div class="group-title">La Escena Local</div><div class="card" id="escBox">${escBoxHTML(c)}</div>`;
+  if((c.escena||[]).length) h += `<div class="small" style="margin:8px 4px 0">En gris verás lo que viene de La Escena. Escribe encima solo si aquí quieres otra cosa: lo de esta agenda es privado.</div>`;
+
   if(isP){
     h += `<div class="group-title">Datos</div><div class="card">
       ${rowInput("hace","Qué hace","Negocio, oficio, qué consigue")}
@@ -629,9 +761,9 @@ function renderSheet(f){
   }
 
   // Ubicación
-  const provOpts = c.pais===PAIS_DEFECTO ? PROVINCIAS_ES : uniq(fichas.filter(x=>x.pais===c.pais).map(x=>x.provincia));
-  const ciudadOpts = uniq(fichas.filter(x=>x.pais===c.pais && (!c.provincia || x.provincia===c.provincia)).map(x=>x.ciudad));
-  const barrioOpts = uniq(fichas.filter(x=>x.ciudad && x.ciudad===c.ciudad).map(x=>x.barrio));
+  const provOpts = c.pais===PAIS_DEFECTO ? PROVINCIAS_ES : uniq(fichas.filter(x=>x.pais===c.pais).map(x=>val(x,"provincia")));
+  const ciudadOpts = uniq(fichas.filter(x=>x.pais===c.pais && (!c.provincia || val(x,"provincia")===c.provincia)).map(x=>val(x,"ciudad")));
+  const barrioOpts = uniq(fichas.filter(x=>val(c,"ciudad") && val(x,"ciudad")===val(c,"ciudad")).map(x=>val(x,"barrio")));
   h += `<div class="group-title">Ubicación</div><div class="card">
     ${rowInput("pais","País",PAIS_DEFECTO,"text","dl_pais")}
     ${rowInput("provincia","Provincia","","text","dl_prov")}
@@ -702,8 +834,112 @@ function renderSheet(f){
   bindSheet();
 }
 
+/* ---------- Enlace con La Escena ---------- */
+function escBoxHTML(c){
+  const L=c.escena||[];
+  return L.map(e=>{
+    const d=escDatos(e), l=[], a=(u,t)=>l.push(`<a class="link" target="_blank" rel="noopener noreferrer" href="${esc(u)}">${t}</a>`);
+    if(d.ig) a("https://www.instagram.com/"+encodeURIComponent(d.ig)+"/","@"+esc(d.ig));
+    if(esUrl(d.fb)) a(d.fb,"Facebook");
+    if(esUrl(d.web)) a(d.web,"Web");
+    if(d.direccion) a(esUrl(d.direccion)?d.direccion:"https://www.google.com/maps/search/?api=1&query="+encodeURIComponent(d.direccion+", "+d.ciudad),"Cómo llegar");
+    if(!escFuera.has(e.id)) a(ESC_CFG.web+"?f="+encodeURIComponent(e.id),"Ver ficha");
+    return `<div class="esc"><div class="esc-h"><div class="avatar">${d.fmt==="espacio"?"🏠":"👤"}${escImgTag(d)}</div><div><b>${esc(d.n)}</b><span class="small">${esc(escSub(d))}</span></div></div>
+      ${d.t?`<p>${esc(d.t)}</p>`:""}${(d.d||[]).length?`<p class="small">${esc(d.d.join(" · "))}</p>`:""}${d.hor?`<p class="small">Horario: ${esc(d.hor)}</p>`:""}
+      ${escFuera.has(e.id)?'<p class="small">Ya no está publicada en La Escena. Esto es lo último que se leyó.</p>':""}
+      <div class="esc-l">${l.join("")}<button data-escdel="${esc(e.id)}">Quitar enlace</button></div></div>`;
+  }).join("") + `<button class="escadd" id="escAdd">${L.length?"Enlazar otra ficha":"Enlazar con una ficha de La Escena"}</button>`;
+}
+const escSub = d => [ESC_FMT[d.fmt]||"", d.barrio, d.ciudad].filter(Boolean).join(" · ");
+function renderEscBox(){ const b=$("#escBox"); if(b && openId && current){ b.innerHTML=escBoxHTML(current); bindEscBox(); } }
+function bindEscBox(){
+  $("#escAdd").onclick=()=>{ flushSave(); openPicker("enlazar",(current.escena||[]).length?"":current.nombre); };
+  $("#escBox").querySelectorAll("[data-escdel]").forEach(b=>b.onclick=()=>{
+    if(!confirmLite(b,"Pulsa otra vez para quitarlo")) return;
+    current.escena=current.escena.filter(e=>e.id!==b.dataset.escdel); scheduleSave(); flushSave(); renderSheet(current);
+  });
+}
+
+// Buscador de fichas: "nuevo" (crea contacto) · "enlazar" (con el contacto abierto) · "repetidos" (propone enlaces)
+let pkMode="";
+const pkHide=()=>{ pkMode=""; $("#picker").classList.remove("open"); $("#picker").setAttribute("aria-hidden","true"); };
+function closePicker(){ pkHide(); }
+$("#pkBack").onclick=()=>history.back();
+$("#escBtn").onclick=()=>openPicker("nuevo",parseQuick(view.q).nombre);
+$("#pkQ").addEventListener("input",()=>pkRender());
+
+async function openPicker(modo,q=""){
+  pkMode=modo; history.pushState({picker:1},"");
+  $("#pkTitle").textContent = {nuevo:"Traer de La Escena",enlazar:"Enlazar con La Escena",repetidos:"Posibles repetidos"}[modo];
+  $("#pkSearch").classList.toggle("hidden",modo==="repetidos");
+  $("#pkQ").value=q; $("#pkBody").innerHTML=`<div class="empty">Leyendo La Escena…</div>`;
+  $("#picker").classList.add("open"); $("#picker").setAttribute("aria-hidden","false"); $("#picker").scrollTop=0;
+  if(modo!=="repetidos") $("#pkQ").focus({preventScroll:true});
+  try{ await escCargarTodas(); if(pkMode===modo) pkRender(); }
+  catch(e){ if(pkMode!==modo) return; $("#pkBody").innerHTML=`<div class="empty">No se ha podido leer La Escena.<br><button class="btn ghost" id="pkRetry" style="margin-top:14px">Reintentar</button></div>`;
+    $("#pkRetry").onclick=()=>{ pkHide(); history.replaceState(null,""); openPicker(modo,q); }; }
+}
+const pkRow=(id,d,extra="")=>`<button class="pk" data-esc="${esc(id)}"><div class="avatar">${d.fmt==="espacio"?"🏠":"👤"}${escImgTag(d)}</div><div class="main"><div class="name">${esc(d.n)}</div><div class="sub">${esc([escSub(d),d.ig?"@"+d.ig:""].filter(Boolean).join(" · "))}</div></div>${extra}</button>`;
+
+async function pkRender(){
+  const modo=pkMode; let ids; try{ ids=await escCargarTodas(); }catch(e){ return; }
+  if(!modo || pkMode!==modo) return;
+  if(modo==="repetidos") return pkRepetidos(ids);
+  const q=norm($("#pkQ").value).replace(/^@/,""), ws=q.split(/\s+/).filter(Boolean);
+  const res=ids.map(id=>[id,ESC.get(id)]).filter(([,d])=>{ const h=norm([d.n,d.ig,d.ciudad,d.provincia,d.barrio,...d.d].join(" ")); return ws.every(w=>h.includes(w)); })
+    .sort((a,b)=>(norm(b[1].n).includes(q)-norm(a[1].n).includes(q)) || a[1].n.localeCompare(b[1].n,"es"));
+  const mio=id=>pkMode==="enlazar" && (current.escena||[]).some(e=>e.id===id);
+  $("#pkBody").innerHTML = res.length ? `<div class="small" style="margin:12px 2px 4px">${res.length} ${res.length===1?"ficha publicada":"fichas publicadas"}${res.length>60?" · salen las 60 primeras, escribe para afinar":""}</div>`
+    + res.slice(0,60).map(([id,d])=>pkRow(id,d,mio(id)||(pkMode==="nuevo"&&escEnlazado(id))?'<span class="ya">Ya la tienes</span>':"")).join("")
+    : `<div class="empty">No hay ninguna ficha publicada así.<br>Las que están sin aprobar no salen.</div>`;
+  $("#pkBody").querySelectorAll("[data-esc]").forEach(b=>b.onclick=()=>pkElegir(b.dataset.esc,b));
+}
+function pkElegir(id,row){
+  if(pkMode==="enlazar"){
+    if(!(current.escena||[]).some(e=>e.id===id)){ (current.escena=current.escena||[]).push({id,copia:ESC.get(id)}); escPedidas.add(id); scheduleSave(); flushSave(); renderSheet(current); toast("Enlazada"); }
+    history.back(); return;
+  }
+  const ya=escEnlazado(id); if(ya){ pkHide(); openSheet(ya.id,null,true); return; }
+  const par=parecidos(id);
+  if(!par.length){ crearDesdeEscena(id); return; }
+  const old=$("#pkAsk"); if(old) old.remove();
+  const box=document.createElement("div"); box.className="pkask"; box.id="pkAsk";
+  box.innerHTML=`Puede que ya tengas este contacto, sin enlazar.<br>${par.map(f=>`<button class="btn" data-par="${f.id}">Enlazar con «${esc(f.nombre)}»</button>`).join("")}<button class="btn ghost" data-crear>Es otro: crear contacto</button>`;
+  row.after(box); box.scrollIntoView({block:"nearest"});
+  box.querySelectorAll("[data-par]").forEach(b=>b.onclick=async()=>{ const f=await enlazar(b.dataset.par,id); pkHide(); openSheet(f.id,f,true); toast("Enlazada: tus notas siguen igual"); });
+  box.querySelector("[data-crear]").onclick=()=>crearDesdeEscena(id);
+}
+// Mismo nombre, o mismo Instagram escrito en «Contacto»
+function parecidos(id){
+  const d=ESC.get(id), n=norm(d.n), ig=norm(d.ig);
+  return fichas.filter(f=>!(f.escena||[]).length && (norm(f.nombre)===n || (ig && [...(f.contacto||"").matchAll(/(?:@|instagram\.com\/)([A-Za-z0-9._]{2,30})/gi)].some(m=>norm(m[1])===ig))));
+}
+async function enlazar(fid,id){
+  const f=structuredClone(byId(fid)); f.escena=[...(f.escena||[]),{id,copia:ESC.get(id)}]; f.actualizado=Date.now(); escPedidas.add(id);
+  guardar(f); return f;
+}
+async function crearDesdeEscena(id){
+  const d=ESC.get(id), f=nueva(d.fmt==="espacio"?"lugar":"persona",d.n);
+  // la ubicación sale de La Escena, no del filtro que tengas puesto
+  Object.assign(f,{pais:PAIS_DEFECTO,provincia:"",ciudad:"",pendiente:false,escena:[{id,copia:d}]}); escPedidas.add(id);
+  guardar(f); view.q=""; $("#q").value=""; renderAll(); pkHide(); openSheet(f.id,f,true); toast("Contacto creado");
+}
+// Sin esperar al servidor: sin cobertura, Firebase lo deja en cola y lo sube después
+function guardar(f){
+  const i=fichas.findIndex(x=>x.id===f.id); if(i>=0) fichas[i]=f; else fichas.push(f);
+  Promise.resolve(store.save(f)).catch(()=>toast("Error al guardar"));
+}
+function pkRepetidos(ids){
+  const L=ids.filter(id=>!escEnlazado(id)).flatMap(id=>parecidos(id).map(f=>[id,f]));
+  $("#pkBody").innerHTML = L.length ? `<p class="small">Contactos tuyos que coinciden en nombre o Instagram con una ficha de La Escena. Al enlazarlos no se borra nada de lo que tienes escrito.</p>`
+    + L.map(([id,f])=>{ const d=ESC.get(id); return `<div class="pk"><div class="main"><div class="name">${icon(f)} ${esc(f.nombre)}</div><div class="sub">En La Escena: ${esc([d.n,escSub(d),d.ig?"@"+d.ig:""].filter(Boolean).join(" · "))}</div></div><button class="btn ghost" data-f="${f.id}" data-e="${esc(id)}">Enlazar</button></div>`; }).join("")
+    : `<div class="empty">No queda ningún contacto que coincida en nombre o Instagram con una ficha de La Escena.</div>`;
+  $("#pkBody").querySelectorAll("[data-e]").forEach(b=>b.onclick=async()=>{ await enlazar(b.dataset.f,b.dataset.e); renderAll(); toast("Enlazada"); pkRender(); });
+}
+
 function bindSheet(){
   const body=$("#sheetBody");
+  bindEscBox();
   body.querySelectorAll("[data-f]").forEach(el=>{
     const ev = el.tagName==="SELECT" ? "change" : "input";
     el.addEventListener("focus",()=>editing=true);
@@ -720,9 +956,9 @@ function bindSheet(){
   // sugerencias de ubicación que dependen del nivel superior
   const refreshDL=()=>{
     const c=current, set=(id,arr)=>{ const d=$("#"+id); if(d) d.innerHTML=arr.map(o=>`<option value="${esc(o)}">`).join(""); };
-    set("dl_prov", c.pais===PAIS_DEFECTO ? PROVINCIAS_ES : uniq(fichas.filter(x=>x.pais===c.pais).map(x=>x.provincia)));
-    set("dl_ciudad", uniq(fichas.filter(x=>x.pais===c.pais && (!c.provincia || x.provincia===c.provincia)).map(x=>x.ciudad)));
-    set("dl_barrio", uniq(fichas.filter(x=>x.ciudad && x.ciudad===c.ciudad).map(x=>x.barrio)));
+    set("dl_prov", c.pais===PAIS_DEFECTO ? PROVINCIAS_ES : uniq(fichas.filter(x=>x.pais===c.pais).map(x=>val(x,"provincia"))));
+    set("dl_ciudad", uniq(fichas.filter(x=>x.pais===c.pais && (!c.provincia || val(x,"provincia")===c.provincia)).map(x=>val(x,"ciudad"))));
+    set("dl_barrio", uniq(fichas.filter(x=>val(c,"ciudad") && val(x,"ciudad")===val(c,"ciudad")).map(x=>val(x,"barrio"))));
   };
   ["pais","provincia","ciudad"].forEach(k=>{ const el=body.querySelector(`[data-f="${k}"]`); if(el) el.addEventListener("input",refreshDL); });
   $("#f_pend").onchange=e=>{ current.pendiente=e.target.checked; scheduleSave(); flushSave(); renderSheet(current); };
@@ -819,12 +1055,14 @@ async function connect(otherId,add){
 $("#menuBtn").onclick=()=>{
   const m=document.createElement("div"); m.className="menu";
   m.innerHTML=`<div class="panel">
+    <button data-a="repes">Buscar repetidos con La Escena</button>
     <button data-a="export">Exportar copia (JSON)</button>
     ${store && store.logout?'<button data-a="logout">Cerrar sesión</button>':""}
     <button data-a="close">Cerrar</button></div>`;
   m.onclick=async e=>{
     const a=e.target.dataset.a;
     if(e.target===m || a==="close"){ m.remove(); return; }
+    if(a==="repes"){ m.remove(); openPicker("repetidos"); return; }
     if(a==="export"){
       const blob=new Blob([JSON.stringify(fichas,null,2)],{type:"application/json"});
       const url=URL.createObjectURL(blob); const link=document.createElement("a");
