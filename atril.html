@@ -149,12 +149,22 @@ button.tag:hover{background:var(--sunk)}
 .mel-row .mdg{font-family:var(--f-mono);font-size:11px;font-weight:700;fill:var(--brass);text-anchor:middle}
 .mel-row .mly{font-family:var(--f-body);font-size:12px;fill:var(--ink)}
 .mel-row .madv{fill:var(--brass)}
+/* partitura: papel blanco siempre, también en modo oscuro */
+.score-paper{background:#fff;color:#000;border:1px solid var(--line);border-radius:6px;padding:8px;max-width:860px}
+.score-svg{display:block;width:100%;height:auto}
+.score-paper .mcol{cursor:pointer}
+.score-paper .mcol.out{fill:#A8321F;color:#A8321F}
+.score-paper .mcol.playing{fill:#B06A00;color:#B06A00}
+.score-prev{background:var(--sunk);border:1px solid var(--line);border-radius:8px;padding:10px;text-align:center;min-height:90px}
+.score-prev canvas{max-width:100%;max-height:46vh;height:auto;box-shadow:0 1px 4px rgba(0,0,0,.25)}
 #printArea{display:none;--ink:#111;--muted:#555;--chord:#111;--brass:#111;--hl:transparent;--bg:#fff;--danger:#111;--sunk:#fff;color:#111;background:#fff}
 .pr-mel{margin-bottom:20px}
 .pr-mel h2{font-family:var(--f-display);font-size:19pt;margin:0 0 2px;color:#111}
 .pr-meta{margin:0 0 8px;font-size:10pt;color:#444}
 .pr-hint{font-size:8.5pt;color:#555;margin:4px 0}
 .pr-notes{font-size:10pt;white-space:pre-wrap;margin:4px 0}
+#printArea .score-svg{max-width:182mm}
+.pr-mel.pr-score{break-inside:avoid}
 #printArea .mel-row{break-inside:avoid;page-break-inside:avoid}
 @media print{
   body.printing>*:not(#printArea){display:none!important}
@@ -1030,7 +1040,7 @@ const S={
   tab:LS.get("tab","songs"),songId:null,filter:"all",q:"",tr:{},font:LS.get("font",1),setId:"_known",
   metro:LS.get("metro",{bpm:90,meter:"4/4",sub:1,accent:true}),
   wheel:LS.get("wheel",{preset:"andaluza",prog:PRESETS[0].prog,key:9,bpm:104,style:"rumba",meter:4,countIn:true,mix:{chords:.8,bass:.8,drums:.7,click:0}}),
-  resTag:"all",lyricId:null,lq:"",ltag:"all",sp:{},melId:null,mq:"",mtag:"all",melView:{},melOct:{},melP:{},melTr:{},deg:LS.get("deg",true),nn:LS.get("nn","lat"),stage:null,scroll:{on:false,speed:2,el:null,raf:0,last:0}
+  resTag:"all",lyricId:null,lq:"",ltag:"all",sp:{},melId:null,mq:"",mtag:"all",melView:{},melOct:{},melP:{},melTr:{},melMode:LS.get("melMode","part"),simple:LS.get("scSimple",false),deg:LS.get("deg",true),nn:LS.get("nn","lat"),stage:null,scroll:{on:false,speed:2,el:null,raf:0,last:0}
 };
 const persist=()=>{LS.set("tab",S.tab);LS.set("font",S.font);LS.set("metro",S.metro);LS.set("wheel",S.wheel)};
 
@@ -1741,13 +1751,17 @@ function viewMelodies(){
   </section>`;
 }
 function melSheet(m,opt){
-  const stg=!!(opt&&opt.stage);
+  const stg=!!(opt&&opt.stage),part=S.melMode!=="dig";
   const {ev,ev0,n}=melEvs(m),saved=+m.myShift||0,view=melViewOf(m),I=INST[view],kAuto=autoOct(ev,view),kMan=S.melOct[m.id+"|"+view],k=kMan??kAuto,o=melOpts(m),playing=Mel.on&&MP.id===m.id;
   const outN=I.range?ev.filter(e=>e.p!=null&&(e.p-I.tr+12*k<I.range[0]||e.p-I.tr+12*k>I.range[1])).length:0;
   const links=(m.links||[]).filter(l=>SAFE_URL(l.url));
   return `<div class="sheet-head"><div style="min-width:0">${stg?"":`<button class="btn sm ghost back" data-act="closeMel">← Melodías</button><h2>${esc(m.title||"Sin título")}</h2>`}
     <div class="meta"><span class="tag"><span class="dot ${esc(m.status||"aprendiendo")}"></span><b>${esc(STATUS[m.status]||STATUS.aprendiendo)}</b></span><span class="tag">★ <b>${esc((INST[m.inst]||INST.notas).short)}</b></span>${ev0.length?(()=>{const t=melTonic(m,ev0),tr=(INST[m.inst]||INST.notas).tr,fl=prefFlats(ev0.map(e=>e.p==null?null:e.p-tr));return `<span class="tag">Tónica <b>${esc(tonicName(t,m.inst,fl))}</b>${m.tonic==null||m.tonic===""?" <span>(propuesta)</span>":""}${n?` <span>→ suena ${esc(tonicName(t+n,m.inst,fl))}</span>`:""}</span>`})():""}${n?`<span class="tag">${n===saved?"★ Mi tono":"Transporte"} <b>${fmtSt(n)}</b></span>`:""}${saved&&n!==saved?`<span class="tag">★ Mi tono <b>${fmtSt(saved)}</b></span>`:""}${m.bpm?`<span class="tag"><b>${esc(m.bpm)}</b> bpm</span>`:""}${m.timeSig?`<span class="tag">Compás <b>${esc(m.timeSig)}</b></span>`:""}<span class="tag"><b>${ev.filter(e=>e.p!=null).length}</b> notas</span>${(m.tags||[]).map(t=>`<button class="tag" data-act="melFilter" data-t="t:${esc(t)}">${esc(t)}</button>`).join("")}</div></div>
-    ${stg?"":`<div class="row"><button class="btn" data-act="melPrintOne" data-id="${m.id}" title="Imprimir o guardar en PDF con la digitación que estás viendo">Imprimir / PDF</button><button class="btn" data-act="editMel" data-id="${m.id}">Editar</button></div>`}</div>
+    ${stg?"":`<div class="row"><button class="btn" data-act="melPrintOne" data-id="${m.id}" title="Imprimir o guardar en PDF lo que estás viendo">Imprimir / PDF</button><button class="btn" data-act="editMel" data-id="${m.id}">Editar</button></div>`}</div>
+  <div class="toolbar">
+   <span class="seg-ctl" role="group" aria-label="Vista"><button class="${part?"on":""}" aria-pressed="${part}" data-act="melMode" data-v="part">Partitura</button><button class="${part?"":"on"}" aria-pressed="${!part}" data-act="melMode" data-v="dig">Digitación</button></span>
+   ${part?`<label class="row" style="gap:6px;font-weight:700;font-size:.9rem" title="Redondea a corcheas solo lo que se ve; la melodía guardada y el sonido no cambian"><input type="checkbox" id="mpSimple" ${S.simple?"checked":""}> Simplificar ritmo</label>${stg?"":`<button class="btn sm" data-act="melImg" data-id="${m.id}">Imagen</button>`}`:""}
+  </div>
   <div class="toolbar">
    <span class="label" style="margin-right:2px">Ver en</span>
    <span class="chips">${INST_ORDER.map(id=>`<button class="chip" aria-pressed="${view===id}" data-act="melView" data-v="${id}">${id===m.inst?"★ ":""}${INST[id].short}</button>`).join("")}</span>
@@ -1760,11 +1774,11 @@ function melSheet(m,opt){
    <span class="seg-ctl" title="Octava en la que se muestra"><button data-act="melOct" data-d="-1" aria-label="Una octava más grave">8ª↓</button><span>${k?fmtSt(k)+" 8ª":"8ª"}${kMan==null&&I.range?" auto":""}</span><button data-act="melOct" data-d="1" aria-label="Una octava más aguda">8ª↑</button></span>${kMan!=null?`<button class="btn sm ghost" data-act="melOctAuto">Auto</button>`:""}
    <span class="seg-ctl" title="Transportar por semitonos (los grados no cambian)"><button data-act="melTr" data-d="-1" aria-label="Bajar un semitono">−</button><span>Tono ${fmtSt(n)}</span><button data-act="melTr" data-d="1" aria-label="Subir un semitono">+</button></span>
    ${n!==saved?`<button class="btn sm pri" data-act="melMyKey" title="Se guarda con la melodía y la verás así en todos tus dispositivos">${n===0?"Usar el tono original":"★ Guardar como mi tono"}</button>`:""}${saved&&n!==saved?`<button class="btn sm" data-act="melTrSet" data-v="${saved}">↺ Mi tono</button>`:""}${n!==0?`<button class="btn sm" data-act="melTrSet" data-v="0">Original</button>`:""}
-   <button class="btn sm ghost${S.deg?" on":""}" data-act="melDeg" title="Mostrar u ocultar el grado de cada nota">1 2 3</button>
+   ${part?"":`<button class="btn sm ghost${S.deg?" on":""}" data-act="melDeg" title="Mostrar u ocultar el grado de cada nota">1 2 3</button>
    ${S.deg?`<label class="row" style="gap:6px;font-weight:700;font-size:.9rem" title="Desde qué nota se cuentan los grados en esta melodía">Tónica <select id="mpTonic" aria-label="Tónica de la melodía">${tonicOptions(m,ev0,m.tonic==null||m.tonic===""?null:((+m.tonic%12)+12)%12)}</select></label>`:""}
-   <button class="btn sm ghost" data-act="melNames" title="Cambiar el nombre de las notas">${S.nn==="us"?"C D E":"Do Re Mi"}</button>
+   <button class="btn sm ghost" data-act="melNames" title="Cambiar el nombre de las notas">${S.nn==="us"?"C D E":"Do Re Mi"}</button>`}
   </div>
-  <p class="help" style="margin:4px 0 0">${esc(I.hint)}${outN?` <b style="color:var(--danger)">${outN} ${outN===1?"nota queda":"notas quedan"} fuera del registro (en rojo)</b>: prueba otra octava.`:""} ${m.lyrics&&view!=="notas"?"La letra se ve en «Notas / voz». ":""}Toca una nota para oírla.</p>
+  <p class="help" style="margin:4px 0 0">${part?(S.simple?"Ritmo redondeado a corcheas para leerlo mejor; al escuchar suena el original.":""):esc(I.hint)}${outN?` <b style="color:var(--danger)">${outN} ${outN===1?"nota queda":"notas quedan"} fuera del registro (en rojo)</b>: prueba otra octava.`:""} ${!part&&m.lyrics&&view!=="notas"?"La letra se ve en «Notas / voz». ":""}Toca una nota para oírla.</p>
   <div class="mel-staff" id="melStaff"></div>
   <div class="extras">
    ${m.notes?`<div class="box"><h3>Apuntes</h3><div class="note">${esc(m.notes)}</div></div>`:""}
@@ -1776,6 +1790,7 @@ const melZoom=box=>box.clientWidth>=900?1.45:box.clientWidth>=640?1.25:1;
 function melPaint(){
   const box=$("#melStaff");if(!box||!S.melId)return;const m=Store.get("melodies",S.melId);if(!m)return;
   const {ev,ev0}=melEvs(m),view=melViewOf(m);
+  if(S.melMode!=="dig"&&ev.some(e=>e.p!=null)){scorePaint(box,m,view);return}
   box.innerHTML=ev.length?melSVG(ev,{inst:view,k:melK(m,view,ev),width:box.clientWidth,zoom:melZoom(box),style:S.nn,barLen:barLenOf(m.timeSig),lyr:m.lyrics,deg:S.deg?melDegrees(m.inst,ev0,melDegRef(m,ev0)):null}):'<p class="muted">Sin notas.</p>';
   if(Mel.on&&MP.id===m.id&&MP.cur>=0)melHL("#melStaff",MP.cur);
 }
@@ -1934,10 +1949,174 @@ function bandSVG2(band,p,cx,y0){
 function lyrSyl(text){const out=[];String(text||"").trim().split(/\s+/).filter(Boolean).forEach(t=>{if(t==="_"){out.push("");return}t.replace(/-+/g,"-\u0001").split("\u0001").filter(x=>x&&x!=="-").forEach(x=>out.push(x==="_"?"":x))});return out}
 function lyrAssign(ev,text){const s=lyrSyl(text);if(!s.length)return null;let j=0;return ev.map(e=>e.p==null?null:(j<s.length?s[j++]:null))}
 
+/* ======================= PARTITURA «DE VERDAD» (abcjs, la misma librería que cante.html) =======================
+   Las notas guardadas no cambian: aquí solo se reparten en compases, se ligan las que cruzan
+   la barra o el pulso, se agrupan las corcheas y se elige la armadura. */
+const ABC_SRC="https://cdn.jsdelivr.net/npm/abcjs@6.2.3/dist/abcjs-basic-min.js";
+let abcLoad=null;
+const abcReady=()=>window.ABCJS?Promise.resolve():(abcLoad=abcLoad||loadScript(ABC_SRC).catch(e=>{abcLoad=null;throw e}));
+const SC_DUR=[4,3,2,1.5,1,.75,.5,.375,.25,.1875,.125];
+const scEq=(a,b)=>Math.abs(a-b)<1e-6,scOn=(x,g)=>scEq(x/g,Math.round(x/g));
+/* rejilla de corcheas solo para leer: mueve cada ataque a la corchea más cercana, sin perder notas */
+function scSimplify(ev){
+  const G=.5,on=[];let t=0;for(const e of ev){on.push(t);t+=e.d}
+  const run=rd=>{const q=[];let last=-1;on.forEach((x,i)=>{let g=rd(x/G);if(g<=last)g=last+1;q.push(g);last=g});q.push(Math.max(rd(t/G),last+1));
+    let cost=0;for(let i=0;i<ev.length;i++)cost+=Math.abs((q[i+1]-q[i])*G-ev[i].d);return {q,cost}};
+  const a=run(x=>Math.floor(x+.5+1e-6)),b=run(x=>Math.ceil(x-.5-1e-6)),r=a.cost<=b.cost?a:b;
+  return ev.map((e,i)=>({p:e.p,d:(r.q[i+1]-r.q[i])*G}));
+}
+/* armadura mayor que mejor encaja y ortografía de las notas de fuera (Do♯ y no Re♭ en Fa mayor / Re menor) */
+const SC_KEYS=["C","Db","D","Eb","E","F","Gb","G","Ab","A","Bb","B"];
+const SC_FIFTHS={C:0,Db:-5,D:2,Eb:-3,E:4,F:-1,Gb:-6,G:1,Ab:-4,A:3,Bb:-2,B:5};
+function scKey(ps){const c=Array(12).fill(0);ps.forEach(p=>{if(p!=null)c[((p%12)+12)%12]++});let best=0,bs=-1;for(const t of [0,7,5,2,10,9,3,4,8,11,1,6]){const s=[0,2,4,5,7,9,11].reduce((a,i)=>a+c[(t+i)%12],0);if(s>bs){bs=s;best=t}}return best}
+function scSpeller(t){
+  const L="CDEFGAB",PC=[0,2,4,5,7,9,11],name=SC_KEYS[t],f=SC_FIFTHS[name],sig=Array(7).fill(0);
+  const ord=f>0?[3,0,4,1,5,2,6]:[6,2,5,1,4,0,3];for(let i=0;i<Math.abs(f);i++)sig[ord[i]]=f>0?1:-1;
+  const l0=L.indexOf(name[0]),D=[[0,0],[0,1],[1,0],[2,-1],[2,0],[3,0],[3,1],[4,0],[4,1],[5,0],[6,-1],[6,0]];
+  return {name,sig,spell(p){const [dg,al]=D[(((p-t)%12)+12)%12],l=(l0+dg)%7,acc=sig[l]+al;return {l,acc,oct:Math.round((p-PC[l]-acc)/12)-1}}};
+}
+/* reparte cada nota en figuras escribibles que dejen ver el pulso */
+function scPieces(ev,sig){
+  const [num,den]=String(sig||"4/4").split("/").map(Number),bar=num*4/den,comp=den===8&&num%3===0,beat=comp?1.5:den===8?bar:1,half=!comp&&scEq(bar,4)?2:0;
+  const out=[];let pos=0;
+  /* ¿se puede escribir la figura v empezando en el tiempo b del compás sin esconder el pulso? */
+  const fits=(b,v,rest)=>{
+    if(b+v>bar+1e-6)return false;
+    const off=((b%beat)+beat)%beat,on=scOn(b,beat),toBeat=on?beat:beat-off;
+    if(rest)return v<=toBeat+1e-6||(half&&scOn(b,2)&&scEq(v,2));
+    if(on)return !(half&&scEq(b,1)&&v>1+1e-6&&!scEq(v,2)&&!scEq(v,3));
+    if(v<=toBeat+1e-6)return beat!==1||!(scEq(off,.25)&&scEq(v,.375))&&(!(scOn(off,.125)&&!scOn(off,.25))||v<=.125+1e-6);
+    return beat===1&&scEq(off,.5)&&((scEq(v,1)&&!(half&&scEq(b,1.5)))||(half&&scEq(v,1.5)&&scOn(b+v,2)));
+  };
+  const put=(i,d)=>{let r=d,first=true;const rest=ev[i].p==null;
+    while(r>1e-6){
+      let b=pos%bar;if(scEq(b,bar))b=0;
+      const full=rest&&scEq(b,0)&&r>=bar-1e-6,v=full?bar:(SC_DUR.find(v=>v<=r+1e-6&&fits(b,v,rest))||Math.min(r,.125));
+      r-=v;pos+=v;out.push({i,d:v,at:b,start:first,tie:!rest&&r>1e-6,full});first=false;
+    }};
+  for(let i=0;i<ev.length;){
+    if(!scOn(ev[i].d,.125)){ /* tresillos: junta hasta completar un valor exacto */
+      let s=0,j=i;while(j<ev.length&&j-i<12){s+=ev[j].d;j++;if(scOn(s,.25))break}
+      const ok=scOn(s,.25)&&s<=4&&(pos%bar)+s<=bar+1e-6&&ev.slice(i,j).every(e=>SC_DUR.some(v=>scEq(v,e.d*1.5)));
+      if(ok){for(let q=i;q<j;q++){const b=pos%bar;out.push({i:q,d:ev[q].d*1.5,real:ev[q].d,at:scEq(b,bar)?0:b,start:true,tie:false,tup:q===i?j-i:0,inTup:true});pos+=ev[q].d}i=j;continue}
+      const end=Math.max(pos+.125,Math.round((pos+ev[i].d)*8)/8);put(i,end-pos);i++;continue;
+    }
+    put(i,ev[i].d);i++;
+  }
+  const rest=(bar-(pos%bar))%bar;if(rest>1e-6&&rest<bar-1e-6){ev=ev.concat({p:null,d:rest});put(ev.length-1,rest);for(const x of out)if(x.i===ev.length-1)x.pad=true}
+  return {pcs:out,bar,beat,half};
+}
+function scFrac(d){for(const q of [1,2,4,8,16,32]){const n=d*q;if(scEq(n,Math.round(n))){const k=Math.round(n);return q===1?(k===1?"":String(k)):(k===1?"":k)+"/"+q}}return "/8"}
+/* líneas equilibradas: ninguna muy llena ni la última medio vacía */
+function scLines(w,cap){
+  const n=w.length,tot=w.reduce((a,b)=>a+b,0),best=[0],from=[0];const need=Math.max(1,Math.ceil(tot/cap)),aim=Math.min(cap,tot/need*1.02);
+  for(let j=1;j<=n;j++){best[j]=Infinity;let s=0;for(let i=j-1;i>=0;i--){s+=w[i];if(s>cap*1.12&&i<j-1)break;const c=best[i]+Math.pow(aim-s,2)+(j-i===1&&n>1?cap:0);if(c<best[j]){best[j]=c;from[j]=i}}}
+  const cut=[];for(let j=n;j>0;j=from[j])cut.unshift([from[j],j]);return cut;
+}
+/* o: {inst,k,sig,bpm,title,sub,cap,lyr,simple} → {abc, idx:[índice de nota de cada figura]} */
+function melABC(ev0,o){
+  const I=INST[o.inst]||INST.notas,ev=o.simple?scSimplify(ev0):ev0,wr=ev.map(e=>e.p==null?null:e.p-I.tr+12*(o.k||0));
+  const {pcs,bar,beat,half}=scPieces(ev,o.sig),sp=scSpeller(scKey(wr)),low=wr.filter(p=>p!=null).sort((a,b)=>a-b);
+  const clef=o.inst==="notas"&&low.length&&low[low.length>>1]<57?"bass":"treble",lyr=o.lyr?lyrAssign(ev0,o.lyr):null;
+  const bars=[[]];let p0=0;for(const x of pcs){if(p0>1e-6&&scEq(x.at,0))bars.push([]);bars[bars.length-1].push(x);p0+=x.real||x.d}
+  const idx=[],B=bars.map(bs=>{
+    const st={};let s="",w=[];
+    const plain=h=>half&&bs.every(x=>Math.floor((x.at+1e-6)/2)!==h||(x.d>=.5-1e-6&&!x.inTup));
+    bs.forEach((x,n)=>{
+      const pv=bs[n-1],h=Math.floor((x.at+1e-6)/2),unit=!x.inTup&&plain(h)?2:beat;
+      if(pv&&(scOn(x.at,unit)||x.d>=1||pv.d>=1||wr[x.i]==null||wr[pv.i]==null||x.pad))s+=" ";
+      if(x.tup)s+=`(3:2:${x.tup}`;
+      const p=x.pad?null:wr[x.i];idx.push(x.pad?-1:x.i);
+      if(p==null){s+="z"+scFrac(x.d);return}
+      const q=sp.spell(p),key=q.l+":"+q.oct,cur=st[key]!=null?st[key]:sp.sig[q.l];
+      if(q.acc!==cur&&x.start){s+={"-2":"__","-1":"_","0":"=","1":"^","2":"^^"}[q.acc];st[key]=q.acc}
+      const L="CDEFGAB"[q.l];s+=(q.oct>=5?L.toLowerCase()+"'".repeat(q.oct-5):L+",".repeat(Math.max(0,4-q.oct)))+scFrac(x.d)+(x.tie?"-":"");
+      w.push(lyr?(!x.start||lyr[x.i]==null?"*":lyr[x.i]===""?"_":String(lyr[x.i]).replace(/[*_|~\\]/g,"").replace(/-$/,"")+(/-$/.test(lyr[x.i])?"-":"")):"");
+    });
+    return {s,w,n:1.6+bs.reduce((a,x)=>a+(x.full?0:.62+.4*Math.sqrt(x.d)),0)};
+  });
+  const ln=scLines(B.map(b=>Math.max(b.n,lyr?b.w.join("").length*.17:0)),o.cap||15),clean=t=>String(t||"").replace(/[\r\n%\\]+/g," ").trim();
+  let abc="X:1\n";if(o.title)abc+=`T:${clean(o.title)}\n`;if(o.sub)abc+=`C:${clean(o.sub)}\n`;
+  abc+=`M:${o.sig||"4/4"}\nL:1/4\n${o.bpm?`Q:1/4=${Math.round(o.bpm)}\n`:""}K:${sp.name} clef=${clef}\n`;
+  ln.forEach(([a,b],j)=>{abc+=B.slice(a,b).map(x=>x.s).join(" | ")+(j===ln.length-1?" |]":" |")+"\n";if(lyr)abc+="w:"+B.slice(a,b).map(x=>x.w.join(" ").replace(/- /g,"-")).join(" ")+"\n"});
+  return {abc,idx,bars:B.length,lines:ln.length};
+}
+/* dibuja fuera de pantalla y devuelve el <svg> ya ajustado; width = ancho del papel en unidades */
+function scoreEl(ev,o){
+  const tmp=document.createElement("div");tmp.style.cssText="position:absolute;left:-9999px;top:0;width:"+(o.width+40)+"px;color:#000";document.body.appendChild(tmp);
+  try{
+    const r=melABC(ev,{...o,cap:o.width/o.dens||15});
+    ABCJS.renderAbc(tmp,r.abc,{staffwidth:o.width-30,add_classes:true,paddingleft:15,paddingright:15,paddingtop:6,paddingbottom:4,
+      format:{titlefont:"Georgia, Times New Roman, serif 21",composerfont:"Georgia, Times New Roman, serif 12",tempofont:"Georgia, Times New Roman, serif 12",vocalfont:"Georgia, Times New Roman, serif 12",stretchlast:0}});
+    const svg=tmp.querySelector("svg"),W=+svg.getAttribute("width"),H=+svg.getAttribute("height");
+    svg.setAttribute("viewBox",`0 0 ${W} ${H}`);svg.setAttribute("xmlns","http://www.w3.org/2000/svg");svg.removeAttribute("style");svg.style.color="#000";
+    svg.setAttribute("aria-label","Partitura");svg.classList.add("score-svg");
+    const I=INST[o.inst]||INST.notas,els=[...svg.querySelectorAll(".abcjs-note,.abcjs-rest")];
+    if(els.length===r.idx.length)els.forEach((g,j)=>{const i=r.idx[j];if(i<0)return;g.classList.add("mcol");g.dataset.i=i;const e=ev[i];if(e&&e.p!=null&&I.range){const p=e.p-I.tr+12*(o.k||0);if(p<I.range[0]||p>I.range[1])g.classList.add("out")}});
+    svg.remove();return {svg,W,H,abc:r.abc};
+  }finally{tmp.remove()}
+}
+const scSub=m=>LS.get("scSub:"+m.id,"");
+function scoreOf(m,view,x){const {ev}=melEvs(m);return scoreEl(ev,{inst:view,k:melK(m,view,ev),sig:m.timeSig||"4/4",bpm:m.bpm,title:m.title||"Sin título",sub:scSub(m),lyr:m.lyrics,simple:S.simple,dens:38,...x})}
+function scorePaint(box,m,view){
+  const go=()=>{
+    if(!box.isConnected||S.melId!==m.id)return;
+    try{const cw=Math.max(240,box.clientWidth-20),r=scoreOf(m,view,{width:Math.max(400,Math.min(820,cw))});box.innerHTML="";const p=document.createElement("div");p.className="score-paper";p.appendChild(r.svg);box.appendChild(p);
+      p.onclick=e=>{let best=null,bd=34;p.querySelectorAll(".mcol").forEach(g=>{const b=g.getBoundingClientRect(),dx=Math.max(b.left-e.clientX,0,e.clientX-b.right),dy=Math.max(b.top-e.clientY,0,e.clientY-b.bottom),d=Math.hypot(dx,dy);if(d<bd){bd=d;best=g}});if(best)ACT.melTap(best)};
+      if(Mel.on&&MP.id===m.id&&MP.cur>=0)melHL("#melStaff",MP.cur);
+    }catch(e){console.error(e);scoreFail(box,m,view)}
+  };
+  if(window.ABCJS)go();else{box.innerHTML='<p class="muted">Cargando la partitura…</p>';abcReady().then(go,()=>scoreFail(box,m,view))}
+}
+function scoreFail(box,m,view){const {ev}=melEvs(m);if(!box.isConnected)return;box.innerHTML='<p class="warn">No se ha podido dibujar la partitura (¿sin conexión?). Mientras, aquí la tienes con digitación.</p>'+melSVG(ev,{inst:view,k:melK(m,view,ev),width:box.clientWidth,zoom:melZoom(box),style:S.nn,barLen:barLenOf(m.timeSig)})}
+
+/* ---- partitura como imagen ---- */
+function scoreImgModal(m){
+  openModal(`<h2>Partitura como imagen</h2>
+   <label class="f">Título<input type="text" id="siTitle" value="${esc(m.title||"")}"></label>
+   <label class="f">Autor, cantaor o fuente (a la derecha, opcional)<input type="text" id="siSub" value="${esc(scSub(m))}" placeholder="p. ej. según La Repompa de Málaga"></label>
+   <label class="f">Formato<select id="siFmt"><option value="tira">Tira para poner encima del vídeo</option><option value="post">Publicación de Instagram (4:5)</option></select></label>
+   <label class="row" style="gap:6px;font-weight:700"><input type="checkbox" id="siBpm" ${LS.get("siBpm",true)?"checked":""}> Mostrar el tempo</label>
+   <div class="score-prev" id="siPrev"></div>
+   <div class="modal-foot"><button class="btn" data-act="closeModal">Cancelar</button><button class="btn" data-act="siShare" id="siShare" hidden>Compartir</button><button class="btn pri" data-act="siSave">Descargar PNG</button></div>`);
+  if(document.activeElement)document.activeElement.blur();
+  SI.m=m;const re=()=>{clearTimeout(SI.t);SI.t=setTimeout(siPaint,250)};
+  ["siTitle","siSub"].forEach(i=>$("#"+i).oninput=re);["siFmt","siBpm"].forEach(i=>$("#"+i).onchange=re);siPaint();
+}
+const SI={m:null,t:0,blob:null,seq:0};
+async function scoreCanvas(m,o){
+  await abcReady();const post=o.fmt==="post",mk=w=>scoreOf(m,melViewOf(m),{width:w,title:o.title,sub:o.sub,bpm:o.bpm?m.bpm:0});
+  let r=mk(post?480:900);
+  if(post)for(const w of [420,540,600,680,760]){const q=mk(w),f=x=>Math.min(960/x.W,1230/x.H);if(f(q)>f(r)+1e-3)r=q}
+  const CW=post?1080:1600,CH=post?1350:Math.round(r.H*1600/r.W)+56,sc=post?Math.min(1000/r.W,1250/r.H):1540/r.W,w=r.W*sc,h=r.H*sc;
+  r.svg.setAttribute("width",Math.round(w));r.svg.setAttribute("height",Math.round(h));
+  const url=URL.createObjectURL(new Blob([new XMLSerializer().serializeToString(r.svg)],{type:"image/svg+xml"}));
+  try{
+    const im=new Image();await new Promise((a,b)=>{im.onload=a;im.onerror=()=>b(new Error("svg"));im.src=url});
+    const c=document.createElement("canvas");c.width=CW;c.height=CH;const g=c.getContext("2d");g.fillStyle="#fff";g.fillRect(0,0,CW,CH);g.drawImage(im,(CW-w)/2,(CH-h)/2,w,h);return c;
+  }finally{URL.revokeObjectURL(url)}
+}
+async function siPaint(){
+  const box=$("#siPrev"),m=SI.m;if(!box||!m)return;const n=++SI.seq,o={title:$("#siTitle").value,sub:$("#siSub").value,fmt:$("#siFmt").value,bpm:$("#siBpm").checked};
+  LS.set("scSub:"+m.id,o.sub);LS.set("siBpm",o.bpm);SI.blob=null;
+  try{const c=await scoreCanvas(m,o),b=await new Promise(r=>c.toBlob(r,"image/png"));if(n!==SI.seq||!$("#siPrev"))return;SI.blob=b;box.innerHTML="";box.appendChild(c);
+    const s=$("#siShare");try{s.hidden=!(navigator.canShare&&navigator.canShare({files:[siFile()]}))}catch(e){}
+  }catch(e){console.error(e);if(n===SI.seq&&$("#siPrev"))box.innerHTML='<p class="warn">No se ha podido crear la imagen. Comprueba la conexión y vuelve a intentarlo.</p>'}
+}
+const siFile=()=>new File([SI.blob],(tkey($("#siTitle").value||"partitura").replace(/[^a-z0-9]+/g,"_").replace(/^_|_$/g,"")||"partitura")+($("#siFmt").value==="post"?"_post":"_tira")+".png",{type:"image/png"});
+async function siSave(){
+  if(!SI.blob){toast("Espera un momento a que se dibuje");return}const f=siFile();
+  if(Store.downloads){try{await Store.downloads.save({filename:f.name,data:f});toast("Imagen descargada");return}catch(e){if(e&&e.code==="declined")return}}
+  const u=URL.createObjectURL(f),a=document.createElement("a");a.href=u;a.download=f.name;document.body.appendChild(a);a.click();a.remove();setTimeout(()=>URL.revokeObjectURL(u),4000);toast("Imagen descargada");
+}
+async function siShare(){if(!SI.blob)return;try{await navigator.share({files:[siFile()]})}catch(e){if(e&&e.name!=="AbortError")toast("No se ha podido compartir: prueba a descargarla")}}
+
 /* ---- imprimir / PDF ---- */
-function melPrint(list){
-  const area=$("#printArea");if(!area)return;
+async function melPrint(list,mode){
+  const area=$("#printArea");if(!area)return;let part=(mode||S.melMode)!=="dig";
+  if(part){try{await abcReady()}catch(e){part=false;toast("Sin conexión: se imprime con digitación")}}
   area.innerHTML=list.map(({m,view})=>{
+    if(part&&melEvs(m).ev.some(e=>e.p!=null)){try{return `<section class="pr-mel pr-score">${scoreOf(m,view,{width:640}).svg.outerHTML}</section>`}catch(e){console.error(e)}}
     const {ev,ev0,n}=melEvs(m),I=INST[view]||INST.notas,k=S.melOct[m.id+"|"+view]??autoOct(ev,view),links=(m.links||[]).filter(l=>SAFE_URL(l.url));
     return `<section class="pr-mel"><h2>${esc(m.title||"Sin título")}</h2>
      <p class="pr-meta">${esc(I.name)}${view!==m.inst?` · (principal: ${esc((INST[m.inst]||INST.notas).short)})`:""} · ${esc(m.bpm||90)} bpm · ${esc(m.timeSig||"4/4")}${S.deg&&ev0.length?" · grados desde "+esc(tonicName(melTonic(m,ev0),m.inst,prefFlats(ev0.map(e=>e.p==null?null:e.p-(INST[m.inst]||INST.notas).tr)))):""}${n?" · transportada "+esc(fmtSt(n))+" semitonos":""}${(m.tags||[]).length?" · "+esc(m.tags.join(", ")):""}</p>
@@ -1953,7 +2132,8 @@ function printListModal(){
   const all=melsSorted();const ids=$$(".list [data-act=openMel]").map(b=>b.dataset.id);const list=ids.length?ids.map(id=>all.find(m=>m.id===id)).filter(Boolean):all;
   if(!list.length)return;
   openModal(`<h2>Imprimir o guardar en PDF</h2><p class="muted" style="margin:0">${list.length===1?"1 melodía":list.length+" melodías"} (las que se ven en la lista). En la ventana de imprimir elige «Guardar como PDF» si lo quieres en archivo.</p>
-   <label class="f">Digitación<select id="prInst"><option value="_main">La de su instrumento principal</option>${INST_ORDER.map(i=>`<option value="${i}">${INST[i].name}</option>`).join("")}</select></label>
+   <label class="f">Estilo<select id="prMode"><option value="part" ${S.melMode!=="dig"?"selected":""}>Partitura</option><option value="dig" ${S.melMode==="dig"?"selected":""}>Con digitación</option></select></label>
+   <label class="f">Instrumento<select id="prInst"><option value="_main">La de su instrumento principal</option>${INST_ORDER.map(i=>`<option value="${i}">${INST[i].name}</option>`).join("")}</select></label>
    <div class="modal-foot"><button class="btn" data-act="closeModal">Cancelar</button><button class="btn pri" data-act="prGo">Imprimir</button></div>`);
   IM.print=list.map(m=>m.id);
 }
@@ -2981,10 +3161,14 @@ const ACT={
     const view=melViewOf(m);if(e.p!=null)Mel.note(e.p+12*melK(m,view,ev),INST[view].timbre);
     melHL("#melStaff",i);clearTimeout(ACT._mt);ACT._mt=setTimeout(()=>{if(!(Mel.on&&MP.id===m.id))melHL("#melStaff",-1)},500);
   },
+  melMode(b){S.melMode=b.dataset.v;LS.set("melMode",S.melMode);render()},
+  melImg(b){const m=Store.get("melodies",b.dataset.id);if(m)scoreImgModal(m)},
+  siSave(){siSave()},
+  siShare(){siShare()},
   importMel(){importModal()},
   melPrintOne(b){const m=Store.get("melodies",b.dataset.id);if(m)melPrint([{m,view:melViewOf(m)}])},
   melPrintList(){printListModal()},
-  prGo(){const v=$("#prInst").value,list=(IM.print||[]).map(id=>Store.get("melodies",id)).filter(Boolean);closeModal();melPrint(list.map(m=>({m,view:v==="_main"?(INST[m.inst]?m.inst:"notas"):v})))},
+  prGo(){const v=$("#prInst").value,pm=$("#prMode").value,list=(IM.print||[]).map(id=>Store.get("melodies",id)).filter(Boolean);closeModal();melPrint(list.map(m=>({m,view:v==="_main"?(INST[m.inst]?m.inst:"notas"):v})),pm)},
   imGo(){imGo()},
   newMelRec(){melEdit(null);recOpen()},
   recOpen(){if(Mel.on)Mel.stop();recOpen()},
@@ -3105,6 +3289,7 @@ document.addEventListener("change",async e=>{
     try{await Store.put("melodies",m.id,so)}catch(_){return}
     render();return;
   }
+  if(e.target.id==="mpSimple"){S.simple=e.target.checked;LS.set("scSimple",S.simple);render();return}
   if(e.target.id==="mpClick"||e.target.id==="mpLoop"){
     const id=S.melId;if(!id)return;const o=S.melP[id]=S.melP[id]||{};
     if(e.target.id==="mpClick"){o.click=e.target.checked;if(Mel.on&&MP.id===id)melPlay(id,Math.max(0,MP.cur))}
